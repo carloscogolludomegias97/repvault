@@ -140,7 +140,7 @@ export interface NormalizedRoutineInput {
 }
 
 export interface RoutineFilters {
-  /** Búsqueda por nombre, sin distinguir mayúsculas (LIKE escapado). */
+  /** Búsqueda por nombre, sin distinguir mayúsculas (incluye acentos en mayúscula; texto literal). */
   search?: string;
   /** Solo rutinas de la entrenadora (`is_from_coach = 1`). */
   onlyCoach?: boolean;

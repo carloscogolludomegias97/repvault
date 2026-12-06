@@ -122,6 +122,14 @@ describe('exerciseRepository', () => {
       expect(names(getAllExercises({ search: 'PRESS' }, db()))).toEqual(['press banca']);
     });
 
+    it('busca sin distinguir acentos ni mayúsculas acentuadas', () => {
+      createExercise({ name: 'Élevación lateral', muscleGroup: 'shoulders' }, db());
+      createExercise({ name: 'Curl de bíceps', muscleGroup: 'arms' }, db());
+      expect(names(getAllExercises({ search: 'élev' }, db()))).toEqual(['Élevación lateral']);
+      expect(names(getAllExercises({ search: 'elevacion' }, db()))).toEqual(['Élevación lateral']);
+      expect(names(getAllExercises({ search: 'BICEPS' }, db()))).toEqual(['Curl de bíceps']);
+    });
+
     it('trata % como carácter literal en la búsqueda', () => {
       // Sin escapar, "%" sería un comodín y devolvería los 5 ejercicios.
       expect(names(getAllExercises({ search: '%' }, db()))).toEqual(['Remo 100% control']);

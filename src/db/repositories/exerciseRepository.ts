@@ -2,6 +2,7 @@ import { and, asc, count, eq, sql, type SQL } from 'drizzle-orm';
 
 import { db as appDb, type AppDatabase } from '@/db/client';
 import { exercises, workoutSets, type Exercise, type MuscleGroup } from '@/db/schema';
+import { matchesSearch } from '@/utils/search';
 
 export interface ExerciseFilters {
   search?: string;
@@ -47,16 +48,8 @@ function requireName(name: string): string {
   return trimmed;
 }
 
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (c) => `\\${c}`);
-}
-
 export function getAllExercises(filters: ExerciseFilters = {}, db: AppDatabase = appDb): Exercise[] {
   const conditions: SQL[] = [];
-  const search = filters.search?.trim();
-  if (search) {
-    conditions.push(sql`lower(${exercises.name}) LIKE ${`%${escapeLike(search.toLowerCase())}%`} ESCAPE '\\'`);
-  }
   if (filters.muscleGroup) {
     conditions.push(eq(exercises.muscleGroup, filters.muscleGroup as MuscleGroup));
   }
@@ -68,7 +61,9 @@ export function getAllExercises(filters: ExerciseFilters = {}, db: AppDatabase =
     .from(exercises)
     .where(conditions.length ? and(...conditions) : undefined)
     .orderBy(sql`lower(${exercises.name})`, asc(exercises.id))
-    .all();
+    .all()
+    // Búsqueda en JS: insensible a mayúsculas y acentos (SQLite solo pliega ASCII).
+    .filter((e) => matchesSearch(e.name, filters.search));
 }
 
 export function getExerciseById(id: string, db: AppDatabase = appDb): Exercise | undefined {

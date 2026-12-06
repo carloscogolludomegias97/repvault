@@ -2,6 +2,7 @@ import { and, asc, count, countDistinct, eq, inArray, sql, type SQL } from 'driz
 
 import { db as appDb, type AppDatabase } from '@/db/client';
 import { exercises, routineExercises, routines } from '@/db/schema';
+import { matchesSearch } from '@/utils/search';
 import {
   RoutineValidationError,
   type NormalizedRoutineInput,
@@ -15,17 +16,10 @@ import { copyRoutineName, topMuscleGroups, validateRoutineInput } from '@/utils/
 type Tx = Parameters<Parameters<AppDatabase['transaction']>[0]>[0];
 type Executor = AppDatabase | Tx;
 
-function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, (c) => `\\${c}`);
-}
-
 /** Lista de rutinas (2 consultas como máximo: agregado + grupos musculares). */
 export function getAllRoutines(filters: RoutineFilters = {}, db: AppDatabase = appDb): RoutineSummary[] {
   const conditions: SQL[] = [];
-  const search = filters.search?.trim();
-  if (search) {
-    conditions.push(sql`lower(${routines.name}) LIKE ${`%${escapeLike(search.toLowerCase())}%`} ESCAPE '\\'`);
-  }
+  // Búsqueda en JS (matchesSearch): literal, insensible a mayúsculas y acentos.
   // Ambos a la vez = sin filtro de origen.
   if (filters.onlyCoach && !filters.onlyMine) conditions.push(eq(routines.isFromCoach, true));
   if (filters.onlyMine && !filters.onlyCoach) conditions.push(eq(routines.isFromCoach, false));
@@ -45,7 +39,8 @@ export function getAllRoutines(filters: RoutineFilters = {}, db: AppDatabase = a
     .where(conditions.length ? and(...conditions) : undefined)
     .groupBy(routines.id)
     .orderBy(sql`lower(${routines.name})`, asc(routines.id))
-    .all();
+    .all()
+    .filter((r) => matchesSearch(r.name, filters.search));
   if (rows.length === 0) return [];
 
   const groupRows = db
