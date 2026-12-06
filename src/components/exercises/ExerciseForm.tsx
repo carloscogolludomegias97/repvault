@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 
 import { FilterChip } from '@/components/FilterChip';
@@ -9,7 +9,8 @@ import type { Exercise, MuscleGroup } from '@/db/schema';
 interface ExerciseFormProps {
   initialValues?: Exercise;
   submitLabel: string;
-  onSubmit: (values: CreateExerciseInput) => void;
+  /** Devuelve `true` si se guardó; el formulario queda bloqueado para evitar duplicados por doble toque. */
+  onSubmit: (values: CreateExerciseInput) => boolean;
   isSubmitting?: boolean;
   /** Contenido extra bajo el botón principal (p. ej. "Eliminar"). */
   children?: ReactNode;
@@ -36,6 +37,7 @@ export function ExerciseForm({ initialValues, submitLabel, onSubmit, isSubmittin
   const [videoUrl, setVideoUrl] = useState(initialValues?.videoUrl ?? '');
   const [isFromCoach, setIsFromCoach] = useState(initialValues?.isFromCoach ?? true);
   const [submitted, setSubmitted] = useState(false);
+  const savedRef = useRef(false);
 
   const nameError = name.trim() ? null : 'El nombre es obligatorio';
   const urlError = videoUrl.trim() && !isValidHttpUrl(videoUrl) ? 'Introduce una URL válida (http o https)' : null;
@@ -43,8 +45,8 @@ export function ExerciseForm({ initialValues, submitLabel, onSubmit, isSubmittin
 
   const handleSubmit = () => {
     setSubmitted(true);
-    if (nameError || urlError) return;
-    onSubmit({
+    if (nameError || urlError || savedRef.current) return;
+    savedRef.current = onSubmit({
       name: name.trim(),
       muscleGroup,
       equipment: equipment.trim() || null,
@@ -58,7 +60,11 @@ export function ExerciseForm({ initialValues, submitLabel, onSubmit, isSubmittin
     <ScrollView
       className="flex-1 bg-gray-100 dark:bg-black"
       contentContainerClassName="p-4 pb-12"
-      keyboardShouldPersistTaps="handled">
+      keyboardShouldPersistTaps="handled"
+      // iOS: evita que el teclado tape los campos inferiores (notas, URL del vídeo).
+      // Android usa softwareKeyboardLayoutMode "resize" (valor por defecto de Expo).
+      automaticallyAdjustKeyboardInsets
+      keyboardDismissMode="interactive">
       <Text className={labelClass}>Nombre *</Text>
       <TextInput
         testID="exercise-name-input"

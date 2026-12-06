@@ -74,4 +74,26 @@ describe('ExerciseForm', () => {
       isFromCoach: false,
     });
   });
+
+  it('ignora un segundo toque tras un guardado correcto', async () => {
+    const onSubmit = jest.fn(() => true);
+    await render(<ExerciseForm submitLabel="Guardar" onSubmit={onSubmit} />);
+
+    await fireEvent.changeText(screen.getByTestId('exercise-name-input'), 'Press banca');
+    await fireEvent.press(screen.getByTestId('exercise-submit-button'));
+    await fireEvent.press(screen.getByTestId('exercise-submit-button'));
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('permite reintentar si el guardado falla', async () => {
+    const onSubmit = jest.fn(() => false);
+    await render(<ExerciseForm submitLabel="Guardar" onSubmit={onSubmit} />);
+
+    await fireEvent.changeText(screen.getByTestId('exercise-name-input'), 'Press banca');
+    await fireEvent.press(screen.getByTestId('exercise-submit-button'));
+    await fireEvent.press(screen.getByTestId('exercise-submit-button'));
+
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+  });
 });

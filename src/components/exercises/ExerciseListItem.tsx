@@ -22,7 +22,7 @@ export function ExerciseListItem({ exercise, onPress }: ExerciseListItemProps) {
       <View className="flex-1">
         <Text className="text-lg font-bold text-gray-900 dark:text-gray-100">{exercise.name}</Text>
         <View className="mt-1 flex-row flex-wrap items-center">
-          <Text className="mr-2 rounded-md bg-indigo-100 px-2 py-0.5 text-sm font-semibold text-indigo-800 dark:bg-indigo-900 dark:text-indigo-100">
+          <Text className="mr-2 overflow-hidden rounded-md bg-indigo-100 px-2 py-0.5 text-sm font-semibold text-indigo-800 dark:bg-indigo-900 dark:text-indigo-100">
             {group}
           </Text>
           {exercise.equipment ? (

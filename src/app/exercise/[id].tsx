@@ -50,16 +50,25 @@ export default function ExerciseDetailScreen() {
     <>
       <Stack.Screen options={{ title: 'Editar ejercicio' }} />
       <ExerciseForm
+        key={exercise.id}
         initialValues={exercise}
         submitLabel="Guardar cambios"
         onSubmit={(values) => {
-          if (updateExercise(exercise.id, values)) router.back();
+          clearError();
+          if (updateExercise(exercise.id, values)) {
+            router.back();
+            return true;
+          }
+          // Sin error en el store significa que el ejercicio ya no existe.
+          setMessage(useExerciseStore.getState().error ?? 'No se pudo guardar: puede que se haya eliminado.');
+          clearError();
+          return false;
         }}>
         {message ? (
           <Text
-            testID="exercise-delete-error"
+            testID="exercise-action-error"
             accessibilityRole="alert"
-            className="mt-4 rounded-xl bg-red-100 p-4 text-base text-red-900 dark:bg-red-950 dark:text-red-100">
+            className="mt-4 overflow-hidden rounded-xl bg-red-100 p-4 text-base text-red-900 dark:bg-red-950 dark:text-red-100">
             {message}
           </Text>
         ) : null}
