@@ -1,5 +1,6 @@
 /** @jest-environment node */
 import { createExercise } from '@/db/repositories/exerciseRepository';
+import { createRoutine, getRoutineById } from '@/db/repositories/routineRepository';
 import { saveWorkoutSession } from '@/db/repositories/workoutRepository';
 import type { Exercise } from '@/db/schema';
 import { workoutSessions, workoutSets } from '@/db/schema';
@@ -352,6 +353,21 @@ describe('createWorkoutStore', () => {
       state().clearError();
       expect(state().error).toBeNull();
     });
+    it('guarda el routineId de la sesión iniciada desde una rutina', () => {
+      // La rutina debe existir en BD: el repositorio no conserva un routineId huérfano.
+      const routine = createRoutine(
+        { name: 'Pierna', exercises: [{ exerciseId: sentadilla.id, targetSets: 3, targetReps: '8', restSeconds: 90 }] },
+        testDb.db,
+      );
+      state().startSessionFromRoutine(getRoutineById(routine.id, testDb.db)!);
+      state().updateSet(sentadilla.id, 0, { reps: 8, weightKg: 80 });
+      state().toggleSetCompleted(sentadilla.id, 0);
+
+      const savedId = state().finishSession();
+
+      const row = testDb.db.select().from(workoutSessions).all()[0];
+      expect(row).toMatchObject({ id: savedId, name: 'Pierna', routineId: routine.id });
+    });
   });
 
   describe('discardSession', () => {
@@ -437,6 +453,52 @@ describe('createWorkoutStore', () => {
       state().updateSet(libre.id, 0, { reps: 1 });
       state().toggleSetCompleted(libre.id, 0);
       expect(state().restTimerSeconds).toBe(90);
+    });
+
+    it('al completar una serie el descanso dura el del objetivo (120 s -> restEndsAt = ahora + 120 s)', () => {
+      state().startSessionFromRoutine(routineOf());
+      state().updateSet(sentadilla.id, 0, { reps: 8 });
+
+      now = T0 + 5_000;
+      expect(state().toggleSetCompleted(sentadilla.id, 0)).toBe(true);
+
+      expect(state()).toMatchObject({
+        isRestTimerRunning: true,
+        restTimerSeconds: 120,
+        restEndsAt: T0 + 5_000 + 120_000,
+      });
+    });
+
+    it('un objetivo con descanso 0 no arranca temporizador al completar', () => {
+      state().startSessionFromRoutine(routineOf());
+      state().updateSet(press.id, 0, { reps: 12 });
+
+      expect(state().toggleSetCompleted(press.id, 0)).toBe(true);
+      expect(state()).toMatchObject({ isRestTimerRunning: false, restEndsAt: null });
+    });
+
+    it('un ejercicio repetido en la rutina se carga una sola vez (se conserva el primero)', () => {
+      const routine = routineOf();
+      routine.exercises.push({
+        id: 're3',
+        orderIndex: 2,
+        targetSets: 5,
+        targetReps: '20',
+        restSeconds: 30,
+        notes: null,
+        exercise: sentadilla,
+      });
+
+      state().startSessionFromRoutine(routine);
+
+      const exercises = state().activeSession?.exercises ?? [];
+      expect(exercises.map((e) => e.exerciseId)).toEqual([sentadilla.id, press.id]);
+      expect(exercises[0]?.target?.sets).toBe(3);
+    });
+
+    it('usa "Entrenamiento libre" si la rutina tiene un nombre vacío', () => {
+      state().startSessionFromRoutine({ ...routineOf(), name: '   ' });
+      expect(state().activeSession?.name).toBe('Entrenamiento libre');
     });
 
     it('los objetivos sobreviven a un reinicio (persistencia)', () => {
