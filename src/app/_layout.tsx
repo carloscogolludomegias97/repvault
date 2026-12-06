@@ -2,10 +2,12 @@ import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
+import { Text, View } from 'react-native';
 import 'react-native-reanimated';
 import '../global.css';
 
 import { useColorScheme } from '@/components/useColorScheme';
+import { useDatabaseMigrations } from '@/db/client';
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -25,18 +27,36 @@ export default function RootLayout() {
     SpaceMono: require('../../assets/fonts/SpaceMono-Regular.ttf'),
   });
 
+  const { success: migrated, error: migrationError } = useDatabaseMigrations();
+
   // Expo Router uses Error Boundaries to catch errors in the navigation tree.
   useEffect(() => {
     if (error) throw error;
   }, [error]);
 
+  // La base de datos debe estar migrada antes de mostrar cualquier pantalla.
+  const ready = loaded && migrated;
+
   useEffect(() => {
-    if (loaded) {
+    if (ready || migrationError) {
       SplashScreen.hideAsync();
     }
-  }, [loaded]);
+  }, [ready, migrationError]);
 
-  if (!loaded) {
+  // SEED: cuando exista el seeding inicial (Fase 1), ejecutarlo aquí tras `migrated`
+  // y antes de poner `ready` a true (p. ej. un hook `useDatabaseSeed(migrated)`).
+
+  if (migrationError) {
+    return (
+      <View className="flex-1 items-center justify-center bg-white p-6">
+        <Text className="text-center text-base text-red-600">
+          Error al preparar la base de datos: {migrationError.message}
+        </Text>
+      </View>
+    );
+  }
+
+  if (!ready) {
     return null;
   }
 
