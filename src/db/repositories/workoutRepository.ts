@@ -9,6 +9,7 @@ import {
   type WorkoutSession,
   type WorkoutSet,
 } from '@/db/schema';
+import type { GlobalStats } from '@/types/health';
 import type {
   LastPerformance,
   SaveWorkoutSessionInput,
@@ -225,4 +226,56 @@ export function deleteWorkoutSession(sessionId: string, db: AppDatabase = appDb)
       .returning({ id: workoutSessions.id })
       .all().length > 0
   );
+}
+
+// ---------------------------------------------------------------------------
+// Salud (Fase 4): ver HealthRepositoryContract en src/types/health.ts
+// ---------------------------------------------------------------------------
+
+/** Fila de la sesión sin series, o `undefined`. */
+export function getWorkoutSessionById(sessionId: string, db: AppDatabase = appDb): WorkoutSession | undefined {
+  return db.select().from(workoutSessions).where(eq(workoutSessions.id, sessionId)).get();
+}
+
+/** Marca `synced_to_health = 1`. `true` si la sesión existe. */
+export function markSessionSynced(sessionId: string, db: AppDatabase = appDb): boolean {
+  return (
+    db
+      .update(workoutSessions)
+      .set({ syncedToHealth: true })
+      .where(eq(workoutSessions.id, sessionId))
+      .returning({ id: workoutSessions.id })
+      .all().length > 0
+  );
+}
+
+/** Sesiones terminadas pendientes de exportar, la más antigua primero. */
+export function getUnsyncedSessions(db: AppDatabase = appDb): WorkoutSession[] {
+  return db
+    .select()
+    .from(workoutSessions)
+    .where(and(isNotNull(workoutSessions.endedAt), eq(workoutSessions.syncedToHealth, false)))
+    .orderBy(asc(workoutSessions.endedAt), asc(workoutSessions.id))
+    .all();
+}
+
+/** Totales para la pantalla de Perfil. */
+export function getGlobalStats(db: AppDatabase = appDb): GlobalStats {
+  const workouts = db
+    .select({ n: sql<number>`count(*)` })
+    .from(workoutSessions)
+    .where(isNotNull(workoutSessions.endedAt))
+    .get();
+  const volume = db
+    .select({ v: sql<number>`coalesce(sum(${workoutSets.weightKg} * ${workoutSets.reps}), 0)` })
+    .from(workoutSets)
+    .innerJoin(workoutSessions, eq(workoutSessions.id, workoutSets.sessionId))
+    .where(and(eq(workoutSets.completed, true), isNotNull(workoutSessions.endedAt)))
+    .get();
+  const library = db.select({ n: sql<number>`count(*)` }).from(exercises).get();
+  return {
+    totalWorkouts: Number(workouts?.n ?? 0),
+    totalVolumeKg: Number(volume?.v ?? 0),
+    totalExercises: Number(library?.n ?? 0),
+  };
 }
