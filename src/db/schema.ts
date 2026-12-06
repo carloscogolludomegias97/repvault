@@ -86,7 +86,8 @@ export const routineExercises = sqliteTable(
       .references(() => exercises.id, { onDelete: 'cascade' }),
     orderIndex: integer('order_index').notNull(),
     targetSets: integer('target_sets').notNull().default(3),
-    targetReps: integer('target_reps').notNull().default(10),
+    // Texto libre normalizado: "12" o rango "8-10" (ver `normalizeTargetReps`, src/utils/routine.ts).
+    targetReps: text('target_reps').notNull().default('10'),
     restSeconds: integer('rest_seconds').notNull().default(90),
     notes: text('notes'),
   },

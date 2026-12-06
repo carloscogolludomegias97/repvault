@@ -88,7 +88,7 @@ erDiagram
         text exercise_id FK "CASCADE"
         integer order_index
         integer target_sets "default 3"
-        integer target_reps "default 10"
+        text target_reps "default '10', '12' o '8-10'"
         integer rest_seconds "default 90"
         text notes "nullable"
     }
@@ -126,7 +126,7 @@ erDiagram
   - `workout_sets.session_id` → `CASCADE`: una serie no existe sin su sesión.
   - `workout_sets.exercise_id` → `RESTRICT`: el historial es el dato más valioso de la app y no debe perderse en silencio al borrar un ejercicio de la biblioteca. La capa de repositorio/UI debe comprobar si hay series y avisar (o archivar en lugar de borrar).
 - **`PRAGMA foreign_keys = ON`** se activa al abrir cada conexión (SQLite lo trae desactivado por defecto).
-- **Índices:** `routine_exercises(routine_id, order_index)`, `routine_exercises(exercise_id)`, `workout_sessions(started_at)`, `workout_sessions(ended_at)`, `workout_sessions(routine_id)`, `workout_sets(session_id, exercise_order, set_number)`, `workout_sets(exercise_id, session_id)`, `exercises(muscle_group)`. (Migración `0001_workout_player`: añade `exercise_order` y rehace los índices de `workout_sets` para el Workout Player; ver §10.)
+- **Índices:** `routine_exercises(routine_id, order_index)`, `routine_exercises(exercise_id)`, `workout_sessions(started_at)`, `workout_sessions(ended_at)`, `workout_sessions(routine_id)`, `workout_sets(session_id, exercise_order, set_number)`, `workout_sets(exercise_id, session_id)`, `exercises(muscle_group)`. (Migración `0001_workout_player`: añade `exercise_order` y rehace los índices de `workout_sets` para el Workout Player; ver §10. Migración `0002_routines_builder`: `routine_exercises.target_reps` pasa a `text`; ver §11.6.)
 - **Migraciones al arrancar.** `npm run db:generate` produce `drizzle/*.sql` + `drizzle/migrations.js`; el layout raíz (`src/app/_layout.tsx`) ejecuta `useDatabaseMigrations()` antes de ocultar el splash y muestra un texto de error si fallan. Nunca editar a mano una migración ya publicada; cambiar el esquema y generar una nueva.
 - **Inyección de la base de datos.** `AppDatabase = BaseSQLiteDatabase<'sync', unknown, typeof schema>` acepta tanto el `db` de expo-sqlite como uno de better-sqlite3. Los repositorios reciben `db: AppDatabase = db` como parámetro; los tests inyectan `createTestDb().db` (SQLite en memoria con las mismas migraciones). En Jest, `jest.setup.js` sustituye `expo-sqlite` por un stub que lanza un error claro si se usa sin inyectar.
 
@@ -147,6 +147,7 @@ erDiagram
 - `src/db/seed.ts` exporta `SEED_EXERCISES` (10 ejercicios de ejemplo en español, con notas técnicas detalladas de la entrenadora) y `seedIfEmpty(db = appDb)`.
 - `seedIfEmpty` comprueba si `exercises` está vacía y, solo en ese caso, inserta todos los ejemplos en una única transacción. Devuelve el número insertado (0 si ya había datos), así que es seguro ejecutarlo en cada arranque.
 - `src/app/_layout.tsx` lo llama una vez tras `useDatabaseMigrations()` y antes de ocultar el splash. Si falla, avisa con `console.warn` y la app continúa.
+- Rutinas de ejemplo (Fase 3): `seedRoutinesIfEmpty(db = appDb)` se llama justo después de `seedIfEmpty`; ver §11.7.
 
 ## 9. Testing
 Tres niveles, todos con Jest (`npm test`):
@@ -247,7 +248,7 @@ La sesión activa nunca está en `repvault.db`, así que no hace falta excluirla
 ### 10.7 Temporizadores
 - **Instantes absolutos, nunca contadores.** Cronómetro de sesión = `computeElapsedSeconds(activeSession.startedAt, Date.now())`; descanso = `computeRemainingSeconds(restEndsAt, Date.now())` (`src/utils/time.ts`). Un `setInterval` de JS se congela en segundo plano; un instante absoluto no, y además sobrevive a un cierre de la app vía kv-store.
 - Estado del descanso en el store:
-  - `restDurationSeconds` (90 por defecto, preferencia): duración usada al completar una serie.
+  - `restDurationSeconds` (90 por defecto, preferencia): duración usada al completar una serie de un ejercicio **sin objetivo de rutina** (los de rutina usan `target.restSeconds`; ver §11.4).
   - `restTimerSeconds`: duración **total** del descanso en curso (incluidos los `addRestTime`), para la barra de progreso. 0 si no hay descanso.
   - `restEndsAt`: epoch ms de fin, o `null`.
   - `isRestTimerRunning`: `restEndsAt !== null`.
@@ -259,3 +260,83 @@ La sesión activa nunca está en `repvault.db`, así que no hace falta excluirla
 ### 10.8 Testing del Workout Player
 - Store: `createWorkoutStore({ db: createTestDb().db, storage: createMemoryStorage(), now: () => t })`. `now` inyectable para probar temporizadores sin fake timers; `storage` en memoria para comprobar qué se persiste y simular un "reinicio" creando un segundo store con el mismo storage.
 - `jest.setup.js` sustituye `expo-sqlite/kv-store` por un `Map` en memoria (uno por fichero de test), así el store por defecto (`useWorkoutStore`) también funciona en tests de pantalla.
+
+## 11. Rutinas (Fase 3)
+
+Contratos en `src/types/routine.ts` (tipos, `RoutineRepositoryContract`, `RoutineValidationError`, límites); lógica pura en `src/utils/routine.ts` (`validateRoutineInput`, `normalizeTargetReps`, `parseTargetReps`, `topMuscleGroups`, `copyRoutineName`). Implementación: `src/db/repositories/routineRepository.ts` (repositorio) y `startSessionFromRoutine` en `src/store/useWorkoutStore.ts`.
+
+### 11.1 Modelo
+- `routines(id, name, description?, is_from_coach, created_at, updated_at)` + tabla puente `routine_exercises(routine_id, exercise_id, order_index, target_sets, target_reps, rest_seconds, notes?)`.
+- `order_index` 0..n-1 sin huecos; lo asigna el repositorio a partir de la posición en `RoutineInput.exercises`. El índice `(routine_id, order_index)` **no es único** a propósito: el repositorio reescribe todas las filas en cada guardado, y un índice único complicaría reordenar con `UPDATE` sin aportar nada a una BD de un solo usuario.
+- `target_reps` es **texto** normalizado: `"12"` o `"8-10"` (rango típico de la entrenadora). `rest_seconds` por ejercicio (default 90; 0 = sin descanso automático). `notes`: indicación de la entrenadora para ese ejercicio **en esa rutina** (distinta de `exercises.coach_notes`, que es la técnica general).
+- `is_from_coach`: las rutinas del seed son `true`; las creadas o duplicadas en la app, `false` por defecto.
+- Lectura: `RoutineSummary` (lista: `exerciseCount`, `muscleGroups` = máximo 3 grupos por frecuencia y, a igualdad, por primera aparición) y `RoutineDetail` (ejercicios con su `Exercise` completo, ordenados por `orderIndex`). `getAllRoutines` hace como máximo 2 consultas (agregado + `routine_id, muscle_group` ordenado), nunca N+1; filtros `search` (nombre, LIKE escapado, sin distinguir mayúsculas) y `origin: 'all' | 'coach' | 'mine'` (un único campo en lugar de dos booleanos contradictorios). Orden `lower(name), id`.
+
+### 11.2 Validación (`validateRoutineInput`, lanza `RoutineValidationError { field, exerciseIndex }`)
+| Campo | Regla |
+|---|---|
+| `name` | Obligatorio (recortado). |
+| `exercises` | Al menos 1 (una rutina vacía no sirve para entrenar) y **sin `exerciseId` repetidos** (el Workout Player identifica ejercicios por `exerciseId`, §10.2). |
+| `targetSets` | Entero 1..20. |
+| `targetReps` | `/^\d{1,3}(\s*-\s*\d{1,3})?$/`, extremos ≥ 1 y `min ≤ max`; se normaliza (`"8 - 10"` → `"8-10"`, `"08"` → `"8"`, `"10-10"` → `"10"`). |
+| `restSeconds` | Entero 0..600. |
+| `description`, `notes` | Recortados; vacío → `null`. |
+
+El repositorio llama a `validateRoutineInput` y además comprueba dentro de la transacción que todos los `exerciseId` existen (`field: 'exerciseId'`). La UI puede llamar a la misma función antes de guardar para marcar el campo (`field` + `exerciseIndex`).
+
+### 11.3 Escritura
+- `createRoutine` y `updateRoutine` son **transaccionales**; `updateRoutine` actualiza la cabecera (`updated_at = now`), borra todas las `routine_exercises` de la rutina y reinserta la lista. Reemplazar es más simple y seguro que calcular un diff, y el volumen (≤ ~20 filas) es irrelevante. Consecuencia: los `id` de `routine_exercises` no son estables entre ediciones (nada los referencia).
+- `duplicateRoutine(id, newName?)`: copia cabecera + ejercicios en una transacción con `isFromCoach = false` y nombre `newName` o `"<nombre> (copia)"`. Es la forma de personalizar una rutina de la entrenadora sin perder la original.
+
+### 11.4 Rutina → Workout Player
+
+```mermaid
+sequenceDiagram
+    actor U as Entrenadora
+    participant L as Lista / detalle de rutina
+    participant R as routineRepository
+    participant S as useWorkoutStore
+    participant W as workoutRepository
+
+    U->>L: Empezar rutina
+    L->>R: getRoutineById(id)
+    alt Ya hay activeSession
+        L-->>U: "Ya hay un entrenamiento en curso" (Continuar / Descartar y empezar)
+    else Sin sesión activa
+        L->>S: startSessionFromRoutine(routineDetail)
+        S->>W: getLastPerformanceByExercise(...) por ejercicio
+        S-->>L: id de la sesión
+        L->>L: router.push('/workout/active')
+    end
+    loop Cada serie
+        U->>S: updateSet / toggleSetCompleted
+        S->>S: startRestTimer(target.restSeconds ?? restDurationSeconds)
+    end
+    U->>S: finishSession(notes?)
+    S->>W: saveWorkoutSession (routineId comprobado en la transacción)
+```
+
+- `startSessionFromRoutine(routine)`: si hay sesión activa **no hace nada** y devuelve su id (mismo criterio que `startSession`); la UI debe comprobar `activeSession` antes y preguntar. Si no, crea la sesión con `name = routine.name`, `routineId = routine.id`, los ejercicios ordenados por `orderIndex` (duplicados descartados por defensa), cada uno con `target { sets, reps, restSeconds, notes }` y `targetSets` series vacías, y carga `previousPerformance` de todos.
+- **Sin precarga de peso/reps** (`null`): precargar con el rendimiento anterior o con la meta permitiría marcar series no realizadas con datos ajenos. La UI muestra la meta ("Meta: 3 × 8-10", notas de la rutina) y "Anterior" como guía/placeholder; `addSet` sigue copiando la serie previa de la sesión.
+- **Descanso:** `toggleSetCompleted` usa `target.restSeconds` del ejercicio si existe (0 → no arranca descanso) y, si no (ejercicio añadido a mano o sesión libre), `restDurationSeconds`.
+- Durante una sesión de rutina se pueden añadir, quitar y reordenar ejercicios y series libremente: la rutina es una plantilla, no se modifica desde el player.
+- **Persistencia:** `ActiveExercise.target` es opcional (`undefined`/`null` = sin objetivo), así que un estado persistido en Fase 2 sigue siendo válido: **no se sube** `WORKOUT_STORE_PERSIST_VERSION` (sigue en 1) ni se añade `migrate`.
+
+### 11.5 Reglas de borrado
+- **Borrar una rutina:** `routine_exercises` caen por CASCADE; el historial se conserva (`workout_sessions.routine_id → SET NULL`, la sesión mantiene su `name`).
+- **Rutina borrada con una sesión activa que la usa:** el `INSERT` de la sesión fallaría por FK y el entrenamiento no podría guardarse. Doble defensa:
+  1. UI: el detalle de rutina no permite borrarla si `activeSession?.routineId === routine.id` ("Termina o descarta el entrenamiento en curso").
+  2. `saveWorkoutSession` comprueba dentro de la transacción que la rutina existe y, si no, guarda con `routine_id = NULL` (mismo resultado que SET NULL). Nunca se pierde un entrenamiento por esto.
+- **Borrar un ejercicio de la biblioteca:** sus `routine_exercises` caen por CASCADE en silencio, así que la UI debe llamar antes a `countRoutinesUsingExercise(exerciseId)` y, si es > 0, confirmar ("Se quitará de N rutinas"). Si el ejercicio tiene series, `deleteExercise` sigue lanzando `ExerciseInUseError` (RESTRICT). La UI tampoco debe permitir borrar un ejercicio presente en la sesión activa (el guardado fallaría por la FK RESTRICT de `workout_sets.exercise_id`).
+
+### 11.6 Migración `0002_routines_builder`
+- Cambio: `routine_exercises.target_reps` `integer DEFAULT 10` → `text DEFAULT '10'`. SQLite no permite cambiar el tipo de una columna, así que drizzle-kit genera un **rebuild**: `CREATE TABLE __new_routine_exercises` → `INSERT … SELECT` → `DROP TABLE routine_exercises` → `ALTER TABLE … RENAME` → `CREATE INDEX` ×2.
+- Conversión de datos: el `INSERT … SELECT` no lleva `CAST`, pero la columna destino tiene afinidad `TEXT` y SQLite convierte el entero a su forma textual al guardar (`10` → `'10'`). Verificado con `typeof(target_reps) = 'text'`.
+- Índices: `DROP TABLE` elimina los antiguos y la migración los recrea con los mismos nombres.
+- `PRAGMA foreign_keys=OFF/ON`: el migrador de Drizzle (expo-sqlite y better-sqlite3) ejecuta las migraciones pendientes dentro de `BEGIN … COMMIT`, donde ese PRAGMA **no tiene efecto**, así que la migración corre con las FK activas (el cliente activa `foreign_keys = ON` antes de migrar). Es seguro porque **ninguna tabla referencia `routine_exercises`**: el `DROP` no dispara cascadas ni violaciones, y la tabla nueva solo referencia a `routines`/`exercises`, cuyos datos ya cumplen las FK. Si en el futuro se reconstruye una tabla **padre** (`routines`, `exercises`, `workout_sessions`), el `DROP` implícito sí dispararía `ON DELETE CASCADE/SET NULL` en sus hijas: esa migración debe escribirse a mano (o desactivar FK fuera de la transacción).
+- Test: `src/db/__tests__/migrations.test.ts` aplica 0000+0001, inserta datos de Fase 2 (rutina, ejercicios, sesión y series), aplica 0002 en una transacción con FK activas y comprueba filas conservadas, tipo texto, default `'10'`, índices, `foreign_key_check` vacío y cascadas.
+
+### 11.7 Rutinas de ejemplo (seed)
+- `SEED_ROUTINES: readonly SeedRoutine[]` y `seedRoutinesIfEmpty(db = appDb): number` en `src/db/seed.ts`: si `routines` está vacía, crea en una transacción 2 rutinas de la entrenadora (`isFromCoach = true`) con ejercicios del seed buscados **por nombre exacto**; los que no existan se omiten (y una rutina sin ningún ejercicio no se crea). Devuelve el número de rutinas creadas.
+- Se llama en `src/app/_layout.tsx` justo después de `seedIfEmpty()` (mismo `try/catch` + `console.warn`).
+- Instalaciones existentes (ejercicios ya sembrados, sin rutinas) recibirán las rutinas de ejemplo en el siguiente arranque. Es aceptable: no duplica nada y solo ocurre mientras `routines` esté vacía (si la usuaria borra todas sus rutinas, reaparecerán los ejemplos en el siguiente arranque; aceptable en esta fase, documentado).
