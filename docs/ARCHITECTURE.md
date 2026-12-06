@@ -147,7 +147,7 @@ erDiagram
 - `src/db/seed.ts` exporta `SEED_EXERCISES` (10 ejercicios de ejemplo en español, con notas técnicas detalladas de la entrenadora) y `seedIfEmpty(db = appDb)`.
 - `seedIfEmpty` comprueba si `exercises` está vacía y, solo en ese caso, inserta todos los ejemplos en una única transacción. Devuelve el número insertado (0 si ya había datos), así que es seguro ejecutarlo en cada arranque.
 - `src/app/_layout.tsx` lo llama una vez tras `useDatabaseMigrations()` y antes de ocultar el splash. Si falla, avisa con `console.warn` y la app continúa.
-- Rutinas de ejemplo (Fase 3): `seedRoutinesIfEmpty(db = appDb)` se llama justo después de `seedIfEmpty`; ver §11.7.
+- Rutinas de ejemplo (Fase 3): `seedRoutinesIfEmpty(db = appDb)` (ver §11.7) se llama en `_layout.tsx` justo después de `seedIfEmpty()`, dentro del mismo `try/catch`, y solo si la marca de una sola vez `repvault-seed-routines-v1` no existe en el kv-store (`sqliteKvStorage`, `src/store/persistStorage.ts`). La marca se escribe tras intentarlo, aunque no se creara nada: así, si la usuaria borra todas sus rutinas, los ejemplos no vuelven a aparecer. `seedRoutinesIfEmpty` en sí solo mira la tabla (sin estado), para que sea fácil de testear.
 
 ## 9. Testing
 Tres niveles, todos con Jest (`npm test`):
@@ -162,6 +162,14 @@ Notas:
 - Los tests de pantalla no van dentro de `src/app/` porque Expo Router trata cada fichero de esa carpeta como una ruta.
 - `jest.setup.js` sustituye `expo-sqlite` por un stub que falla si se usa sin inyectar la base de datos.
 - Ningún test toca la base de datos real del dispositivo ni la red.
+
+### Cobertura de tests de Rutinas (Fase 3)
+- `src/db/__tests__/routineRepository.test.ts`: creación (orden por `orderIndex`, normalización de reps, valores por defecto, validaciones con `field`/`exerciseIndex` y nada persistido si falla), lectura con datos completos del ejercicio, listado (`exerciseCount`, grupos principales top-3, búsqueda por nombre en JS (sin mayúsculas, con acentos), filtros de origen), actualización (reemplazo de ejercicios, `updatedAt`, rollback), duplicado, borrado (CASCADE sobre `routine_exercises`, sesiones con `routine_id = NULL`) y `countRoutinesUsingExercise`.
+- `src/db/__tests__/seed.test.ts`: `seedRoutinesIfEmpty` (2 rutinas de la entrenadora, resolución por nombre, idempotencia, omisión de ejercicios inexistentes, no-op si ya hay rutinas, valores dentro de los límites de `ROUTINE_LIMITS`).
+- `src/store/__tests__/useRoutineStore.test.ts`: carga, filtros, escrituras con refresco de lista, `lastValidationError`, rutinas inexistentes, `clearError` y `reset`.
+- `src/store/__tests__/useWorkoutStore.test.ts` (`startSessionFromRoutine`): orden, series vacías, objetivos, descanso del objetivo (120 s, 0 = sin temporizador, ejercicio libre = 90 s), duplicados, nombre vacío, no-op con sesión activa y `routineId` al terminar.
+- `src/__tests__/screens/routines-tab.test.tsx`: listado con badge y nº de ejercicios, filtros, búsqueda, estados vacíos, FAB, detalle, "Entrenar" y el diálogo de sesión activa (Continuar, Descartar y empezar, Cancelar).
+- `src/__tests__/screens/routine-form.test.tsx`: `RoutineForm` (selector, reordenar, editar reps, errores de validación por campo y fila, envío con orden final, modo edición).
 
 ### Cobertura de tests del Workout Player (Fase 2)
 - `src/db/__tests__/workoutRepository.test.ts`: guardado en transacción (rollback completo ante FK inválida, validaciones, idempotencia por `id`), historial (orden, `limit`/`offset`, agregados, exclusión de sesiones sin `endedAt`), detalle agrupado, último rendimiento por ejercicio y borrado con CASCADE.
@@ -270,7 +278,7 @@ Contratos en `src/types/routine.ts` (tipos, `RoutineRepositoryContract`, `Routin
 - `order_index` 0..n-1 sin huecos; lo asigna el repositorio a partir de la posición en `RoutineInput.exercises`. El índice `(routine_id, order_index)` **no es único** a propósito: el repositorio reescribe todas las filas en cada guardado, y un índice único complicaría reordenar con `UPDATE` sin aportar nada a una BD de un solo usuario.
 - `target_reps` es **texto** normalizado: `"12"` o `"8-10"` (rango típico de la entrenadora). `rest_seconds` por ejercicio (default 90; 0 = sin descanso automático). `notes`: indicación de la entrenadora para ese ejercicio **en esa rutina** (distinta de `exercises.coach_notes`, que es la técnica general).
 - `is_from_coach`: las rutinas del seed son `true`; las creadas o duplicadas en la app, `false` por defecto.
-- Lectura: `RoutineSummary` (lista: `exerciseCount`, `muscleGroups` = máximo 3 grupos por frecuencia y, a igualdad, por primera aparición) y `RoutineDetail` (ejercicios con su `Exercise` completo, ordenados por `orderIndex`). `getAllRoutines` hace como máximo 2 consultas (agregado + `routine_id, muscle_group` ordenado), nunca N+1; filtros `search` (nombre, LIKE escapado, sin distinguir mayúsculas) y `onlyCoach` / `onlyMine` (booleanos, como `ExerciseFilters.onlyCoach`; si ambos son `true` no se filtra por origen). Orden `lower(name), id`.
+- Lectura: `RoutineSummary` (lista: `exerciseCount`, `muscleGroups` = máximo 3 grupos por frecuencia y, a igualdad, por primera aparición) y `RoutineDetail` (ejercicios con su `Exercise` completo, ordenados por `orderIndex`). `getAllRoutines` hace como máximo 2 consultas (agregado + `routine_id, muscle_group` ordenado), nunca N+1; filtros `search` (nombre, coincidencia literal en JS con `matchesSearch` de `src/utils/search.ts`, sin distinguir mayúsculas ni acentos; se aplica igual en `getAllExercises`) y `onlyCoach` / `onlyMine` (booleanos, como `ExerciseFilters.onlyCoach`; si ambos son `true` no se filtra por origen). Orden `lower(name), id`.
 
 ### 11.2 Validación (`validateRoutineInput`, lanza `RoutineValidationError { field, exerciseIndex }`)
 | Campo | Regla |
@@ -338,5 +346,6 @@ sequenceDiagram
 
 ### 11.7 Rutinas de ejemplo (seed)
 - `SEED_ROUTINES: readonly SeedRoutine[]` y `seedRoutinesIfEmpty(db = appDb): number` en `src/db/seed.ts`: si `routines` está vacía, crea en una transacción 2 rutinas de la entrenadora (`isFromCoach = true`) con ejercicios del seed buscados **por nombre exacto**; los que no existan se omiten (y una rutina sin ningún ejercicio no se crea). Devuelve el número de rutinas creadas.
-- Se llama en `src/app/_layout.tsx` justo después de `seedIfEmpty()` (mismo `try/catch` + `console.warn`).
-- Instalaciones existentes (ejercicios ya sembrados, sin rutinas) recibirán las rutinas de ejemplo en el siguiente arranque. Es aceptable: no duplica nada y solo ocurre mientras `routines` esté vacía (si la usuaria borra todas sus rutinas, reaparecerán los ejemplos en el siguiente arranque; aceptable en esta fase, documentado).
+- Se llama en `src/app/_layout.tsx` justo después de `seedIfEmpty()` (mismo `try/catch` + `console.warn`), guardado por la marca `repvault-seed-routines-v1` en el kv-store.
+- Instalaciones existentes (ejercicios ya sembrados, sin rutinas y sin marca) recibirán las rutinas de ejemplo en el siguiente arranque. No duplica nada: solo se inserta si `routines` está vacía.
+- Si la usuaria borra todas sus rutinas, los ejemplos **no** reaparecen: la marca ya está escrita. Para volver a sembrar (solo en desarrollo) hay que borrar esa clave o cambiar su versión (`-v2`).
