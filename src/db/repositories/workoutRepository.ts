@@ -108,7 +108,10 @@ export function getWorkoutHistory(
     .groupBy(workoutSessions.id)
     .orderBy(desc(workoutSessions.startedAt), asc(workoutSessions.id));
 
-  const limited = query.limit !== undefined ? base.limit(query.limit) : base.limit(-1);
+  // SQLite exige LIMIT para usar OFFSET: sin límite explícito se usa un límite máximo.
+  // (drizzle omite `LIMIT -1`, así que no sirve como "sin límite".)
+  const limit = query.limit ?? (query.offset ? Number.MAX_SAFE_INTEGER : undefined);
+  const limited = limit !== undefined ? base.limit(limit) : base;
   const rows = (query.offset ? limited.offset(query.offset) : limited).all();
 
   return rows.map((r) => ({
