@@ -17,12 +17,14 @@
  *    permita, para que un reintento (app cerrada tras escribir en salud pero antes de marcar
  *    `synced_to_health` en SQLite) no duplique el entrenamiento:
  *    - HealthKit: metadata `HKMetadataKeySyncIdentifier = sessionId` +
- *      `HKMetadataKeySyncVersion = HEALTH_SYNC_VERSION` (HealthKit sustituye el objeto con el mismo
- *      identificador de sincronización de la misma app en lugar de duplicarlo), además de
+ *      `HKMetadataKeySyncVersion = nextHealthSyncVersion()` (HealthKit sustituye el objeto con el mismo
+ *      identificador de sincronización de la misma app SOLO si la versión nueva es MAYOR; con una
+ *      versión igual o menor lo rechaza, por eso la versión crece en cada intento), además de
  *      `HKMetadataKeyExternalUUID = sessionId` y la clave propia `HEALTH_SESSION_METADATA_KEY`.
  *    - Health Connect: `metadata.clientRecordId = sessionId` (ejercicio) y
  *      `` `${sessionId}${HEALTH_CALORIES_RECORD_SUFFIX}` `` (calorías), con
- *      `metadata.clientRecordVersion = HEALTH_SYNC_VERSION` (inserción = upsert por clientRecordId).
+ *      `metadata.clientRecordVersion = nextHealthSyncVersion()` (inserción = upsert por clientRecordId;
+ *      Health Connect solo actualiza un registro existente si la versión es mayor).
  *
  * 3. Estado de permisos: la fuente de verdad es el permiso de ESCRITURA de entrenamientos.
  *    - iOS: HealthKit NO revela si se concedió un permiso de LECTURA (por privacidad, una lectura
@@ -82,13 +84,33 @@ export interface HealthService {
   saveWorkout(payload: HealthWorkoutPayload): Promise<HealthSyncResult>;
   /** Peso corporal más reciente en kg, o `null` (sin permiso, sin datos o error). */
   getLatestBodyWeightKg(): Promise<number | null>;
+  /**
+   * Abre los ajustes donde la usuaria puede conceder/revocar el acceso (Health Connect en Android,
+   * app Salud / Ajustes en iOS). Nunca lanza ni rechaza; en `unsupported` es un no-op.
+   */
+  openSettings(): Promise<void>;
 }
 
-/** Versión de registro enviada como SyncVersion (HealthKit) / clientRecordVersion (Health Connect). */
-export const HEALTH_SYNC_VERSION = 1;
+let lastSyncVersion = 0;
+
+/**
+ * Versión de registro enviada como SyncVersion (HealthKit) / clientRecordVersion (Health Connect).
+ * Estrictamente creciente en cada intento de guardado (epoch en ms, y +1 si hay dos llamadas en el
+ * mismo ms): ambas plataformas solo reemplazan un objeto existente si la versión es MAYOR, así que
+ * un reintento tras un cierre inesperado sustituye el registro previo en vez de duplicarlo o ser
+ * rechazado. No depende del payload.
+ */
+export function nextHealthSyncVersion(): number {
+  lastSyncVersion = Math.max(Date.now(), lastSyncVersion + 1);
+  return lastSyncVersion;
+}
 
 /** Clave de metadata propia (HealthKit) con el id de la sesión. */
 export const HEALTH_SESSION_METADATA_KEY = 'repvault_session_id';
 
-/** Sufijo del `clientRecordId` del registro de calorías en Health Connect. */
+/**
+ * Sufijo del identificador de la muestra de energía activa: `HKMetadataKeySyncIdentifier` de la
+ * muestra `ActiveEnergyBurned` en HealthKit (distinto del del workout). Health Connect usa su propio
+ * sufijo `':total_kcal'` (ver `healthConnect.android.ts`).
+ */
 export const HEALTH_CALORIES_RECORD_SUFFIX = ':active_kcal';

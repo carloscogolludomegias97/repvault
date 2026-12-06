@@ -22,6 +22,7 @@ export const initialize = jest.fn(async (_provider?: string): Promise<boolean> =
 export const getGrantedPermissions = jest.fn(async (): Promise<unknown[]> => []);
 export const requestPermission = jest.fn(async (_permissions: unknown[]): Promise<unknown[]> => []);
 export const insertRecords = jest.fn(async (_records: unknown[]): Promise<string[]> => ['mock-record-id']);
+export const openHealthConnectSettings = jest.fn((): void => undefined);
 export const readRecords = jest.fn(
   async (_recordType: string, _options: unknown): Promise<{ records: unknown[] }> => ({ records: [] }),
 );

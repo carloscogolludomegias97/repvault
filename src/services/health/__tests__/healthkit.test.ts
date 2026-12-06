@@ -11,8 +11,14 @@ jest.mock('@kingstinct/react-native-healthkit', () => ({
 
 import * as hk from '@kingstinct/react-native-healthkit';
 
+import { Linking } from 'react-native';
+
 import { healthKitService } from '../healthkit.ios';
-import { HEALTH_SESSION_METADATA_KEY, HEALTH_SYNC_VERSION, type HealthWorkoutPayload } from '../types';
+import {
+  HEALTH_CALORIES_RECORD_SUFFIX,
+  HEALTH_SESSION_METADATA_KEY,
+  type HealthWorkoutPayload,
+} from '../types';
 
 const m = hk as unknown as Record<string, jest.Mock>;
 
@@ -112,9 +118,24 @@ describe('healthKitService', () => {
       });
       expect(metadata).toMatchObject({
         HKMetadataKeySyncIdentifier: 'sess-1',
-        HKMetadataKeySyncVersion: HEALTH_SYNC_VERSION,
+        HKMetadataKeySyncVersion: expect.any(Number),
         [HEALTH_SESSION_METADATA_KEY]: 'sess-1',
       });
+      // La muestra de energía es otro objeto: SyncIdentifier propio (no el del workout).
+      expect(quantities[0].metadata).toMatchObject({
+        HKMetadataKeySyncIdentifier: `sess-1${HEALTH_CALORIES_RECORD_SUFFIX}`,
+        HKMetadataKeySyncVersion: expect.any(Number),
+        [HEALTH_SESSION_METADATA_KEY]: 'sess-1',
+      });
+      expect(typeof quantities[0].metadata.HKMetadataKeySyncVersion).toBe('number');
+    });
+
+    it('la SyncVersion crece en cada intento y workout y energía comparten versión', async () => {
+      await healthKitService.saveWorkout(payload());
+      await healthKitService.saveWorkout(payload());
+      const [a, b] = m.saveWorkoutSample.mock.calls;
+      expect(a[5].HKMetadataKeySyncVersion).toBe(a[1][0].metadata.HKMetadataKeySyncVersion);
+      expect(b[5].HKMetadataKeySyncVersion).toBeGreaterThan(a[5].HKMetadataKeySyncVersion);
     });
 
     it.each([undefined, 0, -5, NaN])('no escribe energía si kcal = %s', async (kcal) => {
@@ -151,6 +172,29 @@ describe('healthKitService', () => {
       expect(await healthKitService.getLatestBodyWeightKg()).toBeNull();
       m.getMostRecentQuantitySample.mockRejectedValue(new Error('boom'));
       expect(await healthKitService.getLatestBodyWeightKg()).toBeNull();
+    });
+  });
+
+  describe('openSettings', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('abre la app Salud', async () => {
+      const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue();
+      const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+      await expect(healthKitService.openSettings()).resolves.toBeUndefined();
+      expect(openURL).toHaveBeenCalledWith('x-apple-health://');
+      expect(openSettings).not.toHaveBeenCalled();
+    });
+    it('si no se puede abrir Salud, cae a los Ajustes de la app', async () => {
+      jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no'));
+      const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+      await expect(healthKitService.openSettings()).resolves.toBeUndefined();
+      expect(openSettings).toHaveBeenCalledTimes(1);
+    });
+    it('no lanza si ambos fallan', async () => {
+      jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no'));
+      jest.spyOn(Linking, 'openSettings').mockRejectedValue(new Error('no'));
+      await expect(healthKitService.openSettings()).resolves.toBeUndefined();
     });
   });
 });

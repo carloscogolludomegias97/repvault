@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import WorkoutDetailScreen from '@/app/workout/[id]';
 import { db } from '@/db/client';
 import { createExercise } from '@/db/repositories/exerciseRepository';
-import { saveWorkoutSession } from '@/db/repositories/workoutRepository';
+import { markSessionSynced, saveWorkoutSession } from '@/db/repositories/workoutRepository';
 import { exercises, workoutSessions, workoutSets } from '@/db/schema';
 import { setHealthServiceForTesting } from '@/services/health/registry';
 import type { HealthPermissionStatus, HealthPlatform, HealthService } from '@/services/health/types';
@@ -36,6 +36,7 @@ function makeFake(platform: HealthPlatform, status: HealthPermissionStatus): Fak
     requestPermissions: jest.fn(async () => 'granted'),
     saveWorkout: jest.fn(async () => ({ success: true, externalId: 'ext' })),
     getLatestBodyWeightKg: jest.fn(async () => null),
+    openSettings: jest.fn(async () => undefined),
   };
 }
 
@@ -100,6 +101,22 @@ describe('WorkoutDetailScreen: fila de sincronización con Salud', () => {
     expect(fake.saveWorkout.mock.calls[0][0]).toMatchObject({ sessionId: mockSessionId, name: 'Pierna' });
     await waitFor(() => expect(screen.getByText('✓ Sincronizado con Salud')).toBeTruthy());
     expect(screen.queryByTestId('health-sync-button')).toBeNull();
+  });
+
+  it('una sincronización en segundo plano (lastSyncAt) actualiza la fila sin pulsar nada', async () => {
+    install(makeFake('apple_health', 'granted'));
+    useHealthStore.setState({ platform: 'apple_health', permissionStatus: 'granted' });
+
+    await render(<WorkoutDetailScreen />);
+    expect(screen.getByText('Pendiente de sincronizar')).toBeTruthy();
+
+    // Auto-sync en segundo plano: marca la sesión y actualiza lastSyncAt.
+    markSessionSynced(mockSessionId, db);
+    await act(async () => {
+      useHealthStore.setState({ lastSyncAt: Date.now() });
+    });
+
+    await waitFor(() => expect(screen.getByText('✓ Sincronizado con Salud')).toBeTruthy());
   });
 
   it('sin permiso: el botón dice "Conectar con Salud" y lleva al perfil', async () => {

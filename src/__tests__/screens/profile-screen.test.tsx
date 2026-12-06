@@ -44,6 +44,7 @@ function makeFake(opts: {
     requestPermissions: jest.fn(async () => 'granted'),
     saveWorkout: jest.fn(async () => ({ success: true, externalId: 'ext' })),
     getLatestBodyWeightKg: jest.fn(async () => opts.weightKg ?? null),
+    openSettings: jest.fn(async () => undefined),
   };
 }
 
@@ -143,13 +144,40 @@ describe('PerfilScreen (Fase 4 Salud)', () => {
       expect(screen.queryByText('Apple Salud')).toBeNull();
     });
 
-    it('permiso denegado: muestra la ayuda para activarlo en Ajustes', async () => {
-      install(makeFake({ platform: 'apple_health', status: 'denied' }));
+    it('Health Connect no disponible (no instalado / requiere actualización): sugiere instalarlo, sin Conectar', async () => {
+      install(makeFake({ platform: 'health_connect', available: false }));
+
+      await render(<PerfilScreen />);
+
+      await waitFor(() => expect(screen.getByText('No disponible')).toBeTruthy());
+      expect(screen.getByTestId('health-unavailable-help')).toHaveTextContent(/Health Connect desde Google Play/);
+      expect(screen.queryByTestId('health-connect-button')).toBeNull();
+    });
+
+    it('iOS denegado: oculta Conectar y muestra Abrir ajustes con la ayuda', async () => {
+      const fake = makeFake({ platform: 'apple_health', status: 'denied' });
+      install(fake);
 
       await render(<PerfilScreen />);
 
       await waitFor(() => expect(screen.getByText('Permiso denegado')).toBeTruthy());
       expect(screen.getByTestId('health-denied-help')).toBeTruthy();
+      expect(screen.queryByTestId('health-connect-button')).toBeNull();
+
+      await fireEvent.press(screen.getByTestId('health-open-settings-button'));
+      expect(fake.openSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it('Android denegado: mantiene Conectar y muestra Abrir ajustes', async () => {
+      const fake = makeFake({ platform: 'health_connect', status: 'denied' });
+      install(fake);
+
+      await render(<PerfilScreen />);
+
+      await waitFor(() => expect(screen.getByText('Permiso denegado')).toBeTruthy());
+      expect(screen.getByTestId('health-connect-button')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('health-open-settings-button'));
+      expect(fake.openSettings).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -13,4 +13,5 @@ export const unsupportedHealthService: HealthService = {
   requestPermissions: async () => 'unavailable',
   saveWorkout: async () => ({ success: false, error: UNSUPPORTED_HEALTH_ERROR }),
   getLatestBodyWeightKg: async () => null,
+  openSettings: async () => undefined,
 };

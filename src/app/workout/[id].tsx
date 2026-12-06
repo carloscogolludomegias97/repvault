@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { HealthSyncRow } from '@/components/health/HealthSyncRow';
 import { getMuscleGroupLabel } from '@/constants/muscleGroups';
 import { deleteWorkoutSession, getWorkoutSessionDetail } from '@/db/repositories/workoutRepository';
+import { useHealthStore } from '@/store/useHealthStore';
 import { formatNumberInput, formatSessionDate, formatVolumeKg } from '@/utils/format';
 import { formatDuration } from '@/utils/time';
 
@@ -13,9 +14,11 @@ export default function WorkoutDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const [version, setVersion] = useState(0);
+  // Una sincronización en segundo plano (auto-sync) actualiza `lastSyncAt`: se relee la sesión.
+  const lastSyncAt = useHealthStore((s) => s.lastSyncAt);
   // `version` fuerza releer la sesión tras sincronizar con Salud.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const detail = useMemo(() => (id ? getWorkoutSessionDetail(id) : undefined), [id, version]);
+  const detail = useMemo(() => (id ? getWorkoutSessionDetail(id) : undefined), [id, version, lastSyncAt]);
 
   if (!detail) {
     return (

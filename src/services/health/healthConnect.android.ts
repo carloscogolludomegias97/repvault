@@ -15,6 +15,7 @@ import {
   getSdkStatus,
   initialize,
   insertRecords,
+  openHealthConnectSettings,
   readRecords,
   requestPermission,
   SdkAvailabilityStatus,
@@ -22,7 +23,7 @@ import {
 } from 'react-native-health-connect';
 
 import {
-  HEALTH_SYNC_VERSION,
+  nextHealthSyncVersion,
   type HealthPermissionStatus,
   type HealthService,
   type HealthSyncResult,
@@ -109,7 +110,9 @@ async function saveWorkout(payload: HealthWorkoutPayload): Promise<HealthSyncRes
     const kcal = payload.estimatedCaloriesKcal;
     const hasEnergy = typeof kcal === 'number' && Number.isFinite(kcal) && kcal > 0;
 
-    // Idempotencia: insertar con el mismo clientRecordId actualiza en lugar de duplicar.
+    // Idempotencia: insertar con el mismo clientRecordId actualiza en lugar de duplicar, pero solo
+    // si clientRecordVersion es MAYOR que la del registro existente: se usa una versión creciente.
+    const version = nextHealthSyncVersion();
     const records: Parameters<typeof insertRecords>[0] = [
       {
         recordType: 'ExerciseSession',
@@ -117,7 +120,7 @@ async function saveWorkout(payload: HealthWorkoutPayload): Promise<HealthSyncRes
         title: payload.name,
         startTime,
         endTime,
-        metadata: { clientRecordId: payload.sessionId, clientRecordVersion: HEALTH_SYNC_VERSION },
+        metadata: { clientRecordId: payload.sessionId, clientRecordVersion: version },
       },
     ];
     // Sin permiso de escritura de calorías la inserción del lote fallaría entera: solo se añade
@@ -133,7 +136,7 @@ async function saveWorkout(payload: HealthWorkoutPayload): Promise<HealthSyncRes
         endTime,
         metadata: {
           clientRecordId: `${payload.sessionId}${HEALTH_CONNECT_TOTAL_CALORIES_SUFFIX}`,
-          clientRecordVersion: HEALTH_SYNC_VERSION,
+          clientRecordVersion: version,
         },
       });
     }
@@ -142,6 +145,14 @@ async function saveWorkout(payload: HealthWorkoutPayload): Promise<HealthSyncRes
     return { success: true, externalId: ids?.[0] };
   } catch {
     return { success: false, error: ERROR_SAVE };
+  }
+}
+
+async function openSettings(): Promise<void> {
+  try {
+    openHealthConnectSettings();
+  } catch {
+    // nunca lanza
   }
 }
 
@@ -172,4 +183,5 @@ export const healthConnectService: HealthService = {
   requestPermissions,
   saveWorkout,
   getLatestBodyWeightKg,
+  openSettings,
 };

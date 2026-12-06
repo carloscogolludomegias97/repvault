@@ -78,6 +78,7 @@ export interface HealthSyncSummary {
 
 export interface HealthStoreState extends PersistedHealthState {
   // --- No persistido ---
+  /** Inicial: `getPlatform()` síncrono del servicio (evita parpadear "Salud no disponible"). */
   platform: HealthPlatform;
   /** Inicial `'not_determined'` hasta el primer `checkStatus()`. */
   permissionStatus: HealthPermissionStatus;
@@ -108,9 +109,12 @@ export interface HealthStoreState extends PersistedHealthState {
   syncSession: (sessionId: string) => Promise<boolean>;
   /**
    * Exporta secuencialmente todas las pendientes (más antigua primero). Si ya hay un
-   * `syncAllPending` en curso o no hay permiso, devuelve `{ synced: 0, failed: 0 }`. Nunca lanza.
+   * `syncAllPending` en curso o no hay permiso, devuelve `{ synced: 0, failed: 0 }`. Las sesiones
+   * que ya están en vuelo (otro `syncSession`) se omiten sin contarlas como fallidas. Nunca lanza.
    */
   syncAllPending: () => Promise<HealthSyncSummary>;
+  /** Abre los ajustes de Salud (Health Connect / app Salud). Nunca lanza. */
+  openHealthSettings: () => Promise<void>;
   clearError: () => void;
 }
 

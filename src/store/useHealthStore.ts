@@ -5,7 +5,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import * as repo from '@/db/repositories/workoutRepository';
 import { buildHealthWorkoutPayload } from '@/services/health/calories';
 import { getHealthService } from '@/services/health/registry';
-import type { HealthPermissionStatus, HealthService } from '@/services/health/types';
+import type { HealthPermissionStatus, HealthPlatform, HealthService } from '@/services/health/types';
 import { sqliteKvStorage } from '@/store/persistStorage';
 import { onWorkoutSaved } from '@/store/workoutEvents';
 import {
@@ -31,6 +31,13 @@ export function createHealthStore(options: HealthStoreOptions = {}) {
   const now = options.now ?? Date.now;
   const service = (): HealthService => options.service ?? getHealthService();
   const inFlight = new Set<string>();
+  const initialPlatform = (): HealthPlatform => {
+    try {
+      return service().getPlatform();
+    } catch {
+      return 'unsupported';
+    }
+  };
 
   return create<HealthStoreState>()(
     persist(
@@ -58,7 +65,7 @@ export function createHealthStore(options: HealthStoreOptions = {}) {
           autoSyncEnabled: true,
           lastSyncAt: null,
           latestWeightKg: null,
-          platform: 'unsupported',
+          platform: initialPlatform(),
           permissionStatus: 'not_determined',
           unsyncedCount: 0,
           isSyncing: false,
@@ -141,6 +148,7 @@ export function createHealthStore(options: HealthStoreOptions = {}) {
             try {
               const pending = db ? repo.getUnsyncedSessions(db) : repo.getUnsyncedSessions();
               for (const s of pending) {
+                if (inFlight.has(s.id)) continue;
                 if (await get().syncSession(s.id)) summary.synced += 1;
                 else summary.failed += 1;
               }
@@ -151,6 +159,14 @@ export function createHealthStore(options: HealthStoreOptions = {}) {
               refreshCount();
             }
             return summary;
+          },
+
+          openHealthSettings: async () => {
+            try {
+              await service().openSettings();
+            } catch (e) {
+              console.warn('No se pudieron abrir los ajustes de Salud:', e);
+            }
           },
 
           clearError: () => set({ error: null }),

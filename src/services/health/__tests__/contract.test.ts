@@ -62,6 +62,10 @@ describe.each<[string, HealthService, () => void]>([
     expect(result.error).toEqual(expect.any(String));
   });
 
+  it('openSettings resuelve sin lanzar', async () => {
+    await expect(service.openSettings()).resolves.toBeUndefined();
+  });
+
   it('getLatestBodyWeightKg resuelve null', async () => {
     await expect(service.getLatestBodyWeightKg()).resolves.toBeNull();
   });

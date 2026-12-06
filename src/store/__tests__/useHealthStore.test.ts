@@ -19,6 +19,7 @@ function makeFake(platform: 'apple_health' | 'health_connect' = 'apple_health'):
     requestPermissions: jest.fn(async (): Promise<HealthPermissionStatus> => 'granted'),
     saveWorkout: jest.fn(async (): Promise<HealthSyncResult> => ({ success: true, externalId: 'ext-1' })),
     getLatestBodyWeightKg: jest.fn(async (): Promise<number | null> => null),
+    openSettings: jest.fn(async (): Promise<void> => undefined),
   };
 }
 
@@ -80,6 +81,26 @@ describe('useHealthStore (createHealthStore)', () => {
   afterEach(() => {
     testDb.close();
     jest.restoreAllMocks();
+  });
+
+  describe('estado inicial', () => {
+    it('platform sale del getPlatform() síncrono del servicio, sin esperar a checkStatus', () => {
+      expect(state().platform).toBe('apple_health');
+      service = makeFake('health_connect');
+      expect(newStore().getState().platform).toBe('health_connect');
+    });
+  });
+
+  describe('openHealthSettings', () => {
+    it('delega en service.openSettings', async () => {
+      await state().openHealthSettings();
+      expect(service.openSettings).toHaveBeenCalledTimes(1);
+    });
+    it('no lanza si el servicio rechaza', async () => {
+      jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      service.openSettings.mockRejectedValue(new Error('x'));
+      await expect(state().openHealthSettings()).resolves.toBeUndefined();
+    });
   });
 
   describe('checkStatus', () => {
@@ -402,6 +423,22 @@ describe('useHealthStore (createHealthStore)', () => {
       expect(await running).toEqual({ synced: 1, failed: 0 });
       expect(service.saveWorkout).toHaveBeenCalledTimes(1);
       expect(state().isSyncing).toBe(false);
+    });
+
+    it('omite las sesiones en vuelo sin contarlas como fallidas', async () => {
+      addSession('s1', START + HOUR);
+      addSession('s2', START + 2 * HOUR);
+      const gate = deferred<HealthSyncResult>();
+      service.saveWorkout.mockReturnValueOnce(gate.promise);
+      const single = state().syncSession('s1');
+
+      const summary = await state().syncAllPending();
+
+      expect(summary).toEqual({ synced: 1, failed: 0 });
+      expect(service.saveWorkout.mock.calls.map((c) => c[0].sessionId)).toEqual(['s1', 's2']);
+      gate.resolve({ success: true });
+      expect(await single).toBe(true);
+      expect(service.saveWorkout).toHaveBeenCalledTimes(2);
     });
 
     it('sin permiso no hace nada', async () => {

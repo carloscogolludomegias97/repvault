@@ -7,13 +7,14 @@ jest.mock('react-native-health-connect', () => ({
   getGrantedPermissions: jest.fn(),
   requestPermission: jest.fn(),
   insertRecords: jest.fn(),
+  openHealthConnectSettings: jest.fn(),
   readRecords: jest.fn(),
 }));
 
 import * as hc from 'react-native-health-connect';
 
 import { healthConnectService, resetHealthConnectForTesting } from '../healthConnect.android';
-import { HEALTH_SYNC_VERSION, type HealthWorkoutPayload } from '../types';
+import { type HealthWorkoutPayload } from '../types';
 
 const m = hc as unknown as Record<string, jest.Mock>;
 
@@ -102,6 +103,19 @@ describe('healthConnectService', () => {
     });
   });
 
+  describe('openSettings', () => {
+    it('abre los ajustes de Health Connect', async () => {
+      await expect(healthConnectService.openSettings()).resolves.toBeUndefined();
+      expect(m.openHealthConnectSettings).toHaveBeenCalledTimes(1);
+    });
+    it('no lanza si la librería falla', async () => {
+      m.openHealthConnectSettings.mockImplementation(() => {
+        throw new Error('boom');
+      });
+      await expect(healthConnectService.openSettings()).resolves.toBeUndefined();
+    });
+  });
+
   describe('saveWorkout', () => {
     it('inserta ExerciseSession STRENGTH_TRAINING + TotalCaloriesBurned con clientRecordId', async () => {
       const result = await healthConnectService.saveWorkout(payload());
@@ -114,15 +128,23 @@ describe('healthConnectService', () => {
         title: 'Pierna',
         startTime: '2026-01-01T10:00:00.000Z',
         endTime: '2026-01-01T11:00:00.000Z',
-        metadata: { clientRecordId: 'sess-1', clientRecordVersion: HEALTH_SYNC_VERSION },
+        metadata: { clientRecordId: 'sess-1', clientRecordVersion: expect.any(Number) },
       });
       expect(records[1]).toEqual({
         recordType: 'TotalCaloriesBurned',
         energy: { value: 250, unit: 'kilocalories' },
         startTime: '2026-01-01T10:00:00.000Z',
         endTime: '2026-01-01T11:00:00.000Z',
-        metadata: { clientRecordId: 'sess-1:total_kcal', clientRecordVersion: HEALTH_SYNC_VERSION },
+        metadata: { clientRecordId: 'sess-1:total_kcal', clientRecordVersion: expect.any(Number) },
       });
+    });
+
+    it('la clientRecordVersion crece en cada intento (sesión y calorías comparten versión)', async () => {
+      await healthConnectService.saveWorkout(payload());
+      await healthConnectService.saveWorkout(payload());
+      const [first, second] = m.insertRecords.mock.calls.map(([r]) => r);
+      expect(first[0].metadata.clientRecordVersion).toBe(first[1].metadata.clientRecordVersion);
+      expect(second[0].metadata.clientRecordVersion).toBeGreaterThan(first[0].metadata.clientRecordVersion);
     });
 
     it.each([undefined, 0, -1, NaN])('no escribe calorías si kcal = %s', async (kcal) => {

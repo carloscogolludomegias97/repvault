@@ -36,6 +36,10 @@ describe('unsupportedHealthService', () => {
     await expect(unsupportedHealthService.getLatestBodyWeightKg()).resolves.toBeNull();
   });
 
+  it('openSettings es un no-op que resuelve', async () => {
+    await expect(unsupportedHealthService.openSettings()).resolves.toBeUndefined();
+  });
+
   it('todas las promesas se resuelven (nunca rechazan)', async () => {
     const results = await Promise.allSettled([
       unsupportedHealthService.isAvailable(),
@@ -43,6 +47,7 @@ describe('unsupportedHealthService', () => {
       unsupportedHealthService.requestPermissions(),
       unsupportedHealthService.saveWorkout(payload),
       unsupportedHealthService.getLatestBodyWeightKg(),
+      unsupportedHealthService.openSettings(),
     ]);
     expect(results.every((r) => r.status === 'fulfilled')).toBe(true);
   });

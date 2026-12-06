@@ -14,10 +14,12 @@ import {
   saveWorkoutSample,
   WorkoutActivityType,
 } from '@kingstinct/react-native-healthkit';
+import { Linking } from 'react-native';
 
 import {
+  HEALTH_CALORIES_RECORD_SUFFIX,
   HEALTH_SESSION_METADATA_KEY,
-  HEALTH_SYNC_VERSION,
+  nextHealthSyncVersion,
   type HealthPermissionStatus,
   type HealthService,
   type HealthSyncResult,
@@ -87,14 +89,18 @@ async function saveWorkout(payload: HealthWorkoutPayload): Promise<HealthSyncRes
     const hasEnergy = typeof kcal === 'number' && Number.isFinite(kcal) && kcal > 0;
 
     // Idempotencia: HealthKit reemplaza el objeto de la misma fuente con el mismo SyncIdentifier
-    // y una SyncVersion igual o mayor, en lugar de duplicarlo.
+    // solo si la SyncVersion nueva es MAYOR que la existente (igual o menor se rechaza), así que
+    // cada intento usa una versión creciente. Workout y energía comparten versión (mismo intento).
     const metadata = {
       HKMetadataKeySyncIdentifier: payload.sessionId,
-      HKMetadataKeySyncVersion: HEALTH_SYNC_VERSION,
+      HKMetadataKeySyncVersion: nextHealthSyncVersion(),
       HKMetadataKeyExternalUUID: payload.sessionId,
       [HEALTH_SESSION_METADATA_KEY]: payload.sessionId,
     };
 
+    // La muestra de energía es OTRO objeto de HealthKit: necesita su propio SyncIdentifier. Si
+    // compartiera el del workout, HealthKit podría tratarla como versión del mismo objeto (misma
+    // fuente + mismo identificador) y reemplazar el workout o rechazar el guardado.
     const quantities = hasEnergy
       ? [
           {
@@ -103,7 +109,10 @@ async function saveWorkout(payload: HealthWorkoutPayload): Promise<HealthSyncRes
             quantityType: ACTIVE_ENERGY_TYPE,
             quantity: kcal,
             unit: 'kcal',
-            metadata,
+            metadata: {
+              ...metadata,
+              HKMetadataKeySyncIdentifier: `${payload.sessionId}${HEALTH_CALORIES_RECORD_SUFFIX}`,
+            },
           },
         ]
       : [];
@@ -120,6 +129,25 @@ async function saveWorkout(payload: HealthWorkoutPayload): Promise<HealthSyncRes
     return { success: true, externalId: workout?.uuid };
   } catch {
     return { success: false, error: ERROR_SAVE };
+  }
+}
+
+/**
+ * HealthKit no tiene un deep link público a la pantalla de permisos de la app: `x-apple-health://`
+ * abre la app Salud (donde se gestiona "Acceso a datos y dispositivos") pero iOS puede rechazarlo
+ * (p. ej. iPad sin Salud), así que se cae a `Linking.openSettings()` (Ajustes de RepVault).
+ */
+async function openSettings(): Promise<void> {
+  try {
+    await Linking.openURL('x-apple-health://');
+    return;
+  } catch {
+    // continúa con el respaldo
+  }
+  try {
+    await Linking.openSettings();
+  } catch {
+    // nunca lanza
   }
 }
 
@@ -141,4 +169,5 @@ export const healthKitService: HealthService = {
   requestPermissions,
   saveWorkout,
   getLatestBodyWeightKg,
+  openSettings,
 };

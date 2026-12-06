@@ -1,4 +1,4 @@
-import { Linking, Platform, Pressable, Switch, Text, View } from 'react-native';
+import { Pressable, Switch, Text, View } from 'react-native';
 
 import { useHealthStore } from '@/store/useHealthStore';
 import type { HealthPermissionStatus, HealthPlatform } from '@/types/health';
@@ -24,10 +24,14 @@ export function HealthCard() {
   const lastSyncAt = useHealthStore((s) => s.lastSyncAt);
   const connectHealth = useHealthStore((s) => s.connectHealth);
   const toggleAutoSync = useHealthStore((s) => s.toggleAutoSync);
+  const openHealthSettings = useHealthStore((s) => s.openHealthSettings);
 
   const granted = status === 'granted';
   const unsupported = platform === 'unsupported';
-  const canConnect = !unsupported && !granted && status !== 'unavailable';
+  // iOS solo muestra el diálogo la primera vez: tras `denied`, "Conectar" no hace nada y solo
+  // sirve abrir los ajustes. En Android se mantiene "Conectar" (el diálogo puede volver a salir).
+  const canConnect =
+    !unsupported && !granted && status !== 'unavailable' && !(status === 'denied' && platform === 'apple_health');
   const settingsName = platform === 'apple_health' ? 'Ajustes > Salud > Acceso a datos y dispositivos' : 'la app Health Connect';
 
   return (
@@ -42,16 +46,23 @@ export function HealthCard() {
           <Text testID="health-status" className="mt-1 text-base text-gray-700 dark:text-gray-300">
             {STATUS_LABELS[status]}
           </Text>
+          {status === 'unavailable' ? (
+            <Text testID="health-unavailable-help" className="mt-2 text-sm text-gray-600 dark:text-gray-400">
+              {platform === 'health_connect'
+                ? 'Instala o actualiza la app Health Connect desde Google Play y vuelve a abrir RepVault.'
+                : 'Apple Salud no está disponible en este dispositivo.'}
+            </Text>
+          ) : null}
           {status === 'denied' ? (
             <Text testID="health-denied-help" className="mt-2 text-sm text-gray-600 dark:text-gray-400">
               Para activarla, abre {settingsName} y permite que RepVault escriba entrenamientos.
             </Text>
           ) : null}
-          {status === 'denied' && Platform.OS === 'android' ? (
+          {status === 'denied' ? (
             <Pressable
               testID="health-open-settings-button"
               accessibilityRole="button"
-              onPress={() => void Linking.openSettings()}
+              onPress={() => void openHealthSettings()}
               className="mt-2 min-h-12 items-center justify-center rounded-xl border border-blue-600 active:opacity-70">
               <Text className="text-base font-bold text-blue-600 dark:text-blue-400">Abrir ajustes</Text>
             </Pressable>
