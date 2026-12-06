@@ -14,6 +14,7 @@ import type { StateStorage } from 'zustand/middleware';
 
 import type { AppDatabase } from '@/db/client';
 import type { Exercise, MuscleGroup, WorkoutSession, WorkoutSet } from '@/db/schema';
+import type { RoutineDetail } from '@/types/routine';
 
 // ---------------------------------------------------------------------------
 // Sesión activa (en memoria)
@@ -35,6 +36,16 @@ export interface ActiveSet {
   completed: boolean;
 }
 
+/** Objetivo de la rutina para un ejercicio (copia de `routine_exercises`). */
+export interface ActiveExerciseTarget {
+  sets: number;
+  /** Normalizado: "12" o "8-10". */
+  reps: string;
+  /** Descanso tras completar una serie de este ejercicio. 0 = no arrancar descanso. */
+  restSeconds: number;
+  notes: string | null;
+}
+
 /** Ejercicio dentro de la sesión activa: copia de los campos necesarios del ejercicio. */
 export interface ActiveExercise {
   exerciseId: string;
@@ -42,6 +53,11 @@ export interface ActiveExercise {
   muscleGroup: MuscleGroup;
   coachNotes: string | null;
   sets: ActiveSet[];
+  /**
+   * Solo en ejercicios cargados con `startSessionFromRoutine`. Ausente (`undefined`, p. ej.
+   * sesiones persistidas en Fase 2) o `null` = sin objetivo (ejercicio añadido a mano).
+   */
+  target?: ActiveExerciseTarget | null;
 }
 
 export interface ActiveSession {
@@ -163,7 +179,11 @@ export interface WorkoutRepositoryContract {
 
 /** Clave del estado persistido en el kv-store. */
 export const WORKOUT_STORE_PERSIST_KEY = 'repvault-active-workout';
-/** Subir y añadir `migrate` en `persist` si cambia la forma de `PersistedWorkoutState`. */
+/**
+ * Subir y añadir `migrate` en `persist` si cambia la forma de `PersistedWorkoutState` de forma
+ * incompatible. Fase 3 NO sube la versión: `ActiveExercise.target` es opcional y un estado v1
+ * sin ese campo sigue siendo válido tal cual.
+ */
 export const WORKOUT_STORE_PERSIST_VERSION = 1;
 
 /** Opciones de `createWorkoutStore(options?)`. Todas opcionales; los tests las inyectan. */
@@ -194,6 +214,14 @@ export interface WorkoutStoreState extends PersistedWorkoutState {
   // --- Sesión ---
   /** Crea la sesión si no hay una activa. Devuelve el id de la sesión activa (nueva o existente). */
   startSession: (name?: string, routineId?: string | null) => string;
+  /**
+   * Si ya hay una sesión activa NO hace nada y devuelve su id (la UI debe comprobar antes
+   * `activeSession` y pedir terminar/descartar: "Ya hay un entrenamiento en curso").
+   * Si no, crea la sesión con `name = routine.name` y `routineId = routine.id`, y carga los
+   * ejercicios en `orderIndex` (sin duplicados por `exerciseId`) con `target` y
+   * `targetSets` series vacías (peso/reps `null`); carga `previousPerformance` de cada uno.
+   */
+  startSessionFromRoutine: (routine: RoutineDetail) => string;
   /** Añade el ejercicio con una serie vacía y carga su `previousPerformance`. No-op si ya está. */
   addExerciseToSession: (exercise: Exercise) => void;
   removeExerciseFromSession: (exerciseId: string) => void;
@@ -203,6 +231,7 @@ export interface WorkoutStoreState extends PersistedWorkoutState {
   /**
    * Alterna `completed`. Al marcar como completada: exige `reps >= 1` (si no, no cambia y
    * devuelve false), normaliza `weightKg: null -> 0` y arranca el descanso con
+   * `target.restSeconds` del ejercicio si existe (0 = no arranca descanso) o, si no,
    * `restDurationSeconds`. Devuelve el nuevo valor de `completed`.
    */
   toggleSetCompleted: (exerciseId: string, setIndex: number) => boolean;

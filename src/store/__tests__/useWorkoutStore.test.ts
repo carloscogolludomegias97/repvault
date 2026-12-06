@@ -6,6 +6,7 @@ import { workoutSessions, workoutSets } from '@/db/schema';
 import { createTestDb, type TestDb } from '@/db/testing/createTestDb';
 import { createMemoryStorage, type MemoryStorage } from '@/store/persistStorage';
 import { createWorkoutStore } from '@/store/useWorkoutStore';
+import type { RoutineDetail } from '@/types/routine';
 import { WORKOUT_STORE_PERSIST_KEY } from '@/types/workout';
 
 type Store = ReturnType<typeof createWorkoutStore>;
@@ -368,6 +369,80 @@ describe('createWorkoutStore', () => {
       expect(state().restEndsAt).toBeNull();
       expect(testDb.db.select().from(workoutSessions).all()).toHaveLength(0);
       expect(testDb.db.select().from(workoutSets).all()).toHaveLength(0);
+    });
+  });
+
+  describe('startSessionFromRoutine', () => {
+    const routineOf = (): RoutineDetail => ({
+      id: 'r1',
+      name: 'Pierna y pecho',
+      description: null,
+      isFromCoach: true,
+      createdAt: new Date(T0),
+      updatedAt: new Date(T0),
+      // Desordenado a propósito: se respeta orderIndex.
+      exercises: [
+        { id: 're2', orderIndex: 1, targetSets: 2, targetReps: '12', restSeconds: 0, notes: null, exercise: press },
+        { id: 're1', orderIndex: 0, targetSets: 3, targetReps: '8-10', restSeconds: 120, notes: 'Lento', exercise: sentadilla },
+      ],
+    });
+
+    it('crea la sesión con nombre, routineId, ejercicios en orden, objetivos y series vacías', () => {
+      saveWorkoutSession(
+        {
+          routineId: null,
+          name: 'Previa',
+          startedAt: new Date(T0 - 86_400_000),
+          endedAt: new Date(T0 - 86_000_000),
+          notes: null,
+          sets: [{ exerciseId: sentadilla.id, exerciseOrder: 0, setNumber: 1, weightKg: 80, reps: 8, rpe: null }],
+        },
+        testDb.db,
+      );
+
+      const id = state().startSessionFromRoutine(routineOf());
+      const session = state().activeSession;
+      expect(session).toMatchObject({ id, name: 'Pierna y pecho', routineId: 'r1', startedAt: T0 });
+      expect(session?.exercises.map((e) => e.exerciseId)).toEqual([sentadilla.id, press.id]);
+      expect(session?.exercises[0]?.target).toEqual({ sets: 3, reps: '8-10', restSeconds: 120, notes: 'Lento' });
+      expect(activeSets(sentadilla.id)).toHaveLength(3);
+      expect(activeSets(press.id)).toHaveLength(2);
+      expect(activeSets(sentadilla.id).every((s) => s.weightKg === null && s.reps === null && !s.completed)).toBe(true);
+      expect(state().previousPerformance[sentadilla.id]?.sets).toEqual([
+        { setNumber: 1, weightKg: 80, reps: 8, rpe: null },
+      ]);
+      expect(state().previousPerformance[press.id]).toBeNull();
+    });
+
+    it('no hace nada si ya hay una sesión activa', () => {
+      const existing = state().startSession();
+      expect(state().startSessionFromRoutine(routineOf())).toBe(existing);
+      expect(state().activeSession?.routineId).toBeNull();
+      expect(state().activeSession?.exercises).toHaveLength(0);
+    });
+
+    it('usa el descanso del objetivo (0 = sin descanso) y el global sin objetivo', () => {
+      state().startSessionFromRoutine(routineOf());
+      state().updateSet(sentadilla.id, 0, { reps: 8 });
+      state().toggleSetCompleted(sentadilla.id, 0);
+      expect(state().restTimerSeconds).toBe(120);
+
+      state().stopRestTimer();
+      state().updateSet(press.id, 0, { reps: 12 });
+      expect(state().toggleSetCompleted(press.id, 0)).toBe(true);
+      expect(state().isRestTimerRunning).toBe(false);
+
+      const libre = createExercise({ name: 'Plancha', muscleGroup: 'core' }, testDb.db);
+      state().addExerciseToSession(libre);
+      state().updateSet(libre.id, 0, { reps: 1 });
+      state().toggleSetCompleted(libre.id, 0);
+      expect(state().restTimerSeconds).toBe(90);
+    });
+
+    it('los objetivos sobreviven a un reinicio (persistencia)', () => {
+      state().startSessionFromRoutine(routineOf());
+      const restarted = newStore();
+      expect(restarted.getState().activeSession?.exercises[1]?.target?.reps).toBe('12');
     });
   });
 

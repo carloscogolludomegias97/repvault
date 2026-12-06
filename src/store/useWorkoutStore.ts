@@ -86,6 +86,39 @@ export function createWorkoutStore(options: WorkoutStoreOptions = {}) {
             return session.id;
           },
 
+          startSessionFromRoutine: (routine) => {
+            const existing = get().activeSession;
+            if (existing) return existing.id;
+            const seen = new Set<string>();
+            const ordered = [...routine.exercises]
+              .sort((a, b) => a.orderIndex - b.orderIndex)
+              .filter((re) => !seen.has(re.exercise.id) && seen.add(re.exercise.id));
+            const exercises: ActiveExercise[] = ordered.map((re) => ({
+              exerciseId: re.exercise.id,
+              name: re.exercise.name,
+              muscleGroup: re.exercise.muscleGroup,
+              coachNotes: re.exercise.coachNotes,
+              sets: Array.from({ length: Math.max(1, re.targetSets) }, emptySet),
+              target: {
+                sets: re.targetSets,
+                reps: re.targetReps,
+                restSeconds: re.restSeconds,
+                notes: re.notes,
+              },
+            }));
+            const previousPerformance: Record<string, LastPerformance | null> = {};
+            for (const e of exercises) previousPerformance[e.exerciseId] = loadPrevious(e.exerciseId);
+            const session: ActiveSession = {
+              id: randomUUID(),
+              name: routine.name.trim() || DEFAULT_SESSION_NAME,
+              routineId: routine.id,
+              startedAt: now(),
+              exercises,
+            };
+            set({ activeSession: session, previousPerformance, error: null, ...IDLE_REST });
+            return session.id;
+          },
+
           addExerciseToSession: (exercise: Exercise) => {
             const session = get().activeSession;
             if (!session || session.exercises.some((e) => e.exerciseId === exercise.id)) return;
@@ -136,8 +169,8 @@ export function createWorkoutStore(options: WorkoutStoreOptions = {}) {
             })),
 
           toggleSetCompleted: (exerciseId, setIndex) => {
-            const target = get().activeSession?.exercises.find((e) => e.exerciseId === exerciseId)
-              ?.sets[setIndex];
+            const exercise = get().activeSession?.exercises.find((e) => e.exerciseId === exerciseId);
+            const target = exercise?.sets[setIndex];
             if (!target) return false;
             if (target.completed) {
               updateExercise(exerciseId, (e) => ({
@@ -153,7 +186,8 @@ export function createWorkoutStore(options: WorkoutStoreOptions = {}) {
                 i === setIndex ? { ...s, completed: true, weightKg: s.weightKg ?? 0 } : s,
               ),
             }));
-            get().startRestTimer(get().restDurationSeconds);
+            const rest = exercise?.target?.restSeconds ?? get().restDurationSeconds;
+            if (rest > 0) get().startRestTimer(rest);
             return true;
           },
 

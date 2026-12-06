@@ -3,6 +3,7 @@ import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { db as appDb, type AppDatabase } from '@/db/client';
 import {
   exercises,
+  routines,
   workoutSessions,
   workoutSets,
   type WorkoutSession,
@@ -47,6 +48,13 @@ export function saveWorkoutSession(input: SaveWorkoutSessionInput, db: AppDataba
       const existing = tx.select().from(workoutSessions).where(eq(workoutSessions.id, input.id)).get();
       if (existing) return existing;
     }
+    // La rutina de origen pudo borrarse durante la sesión: se guarda sin vínculo (como haría
+    // ON DELETE SET NULL) en lugar de fallar por FK y bloquear el guardado del entrenamiento.
+    const routineId =
+      input.routineId &&
+      tx.select({ id: routines.id }).from(routines).where(eq(routines.id, input.routineId)).get()
+        ? input.routineId
+        : null;
     const durationSeconds = Math.max(
       0,
       Math.round((input.endedAt.getTime() - input.startedAt.getTime()) / 1000),
@@ -55,7 +63,7 @@ export function saveWorkoutSession(input: SaveWorkoutSessionInput, db: AppDataba
       .insert(workoutSessions)
       .values({
         ...(input.id ? { id: input.id } : {}),
-        routineId: input.routineId,
+        routineId,
         name: input.name,
         startedAt: input.startedAt,
         endedAt: input.endedAt,

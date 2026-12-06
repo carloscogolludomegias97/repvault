@@ -8,7 +8,7 @@ import {
   saveWorkoutSession,
   WorkoutValidationError,
 } from '../repositories/workoutRepository';
-import { workoutSessions, workoutSets } from '../schema';
+import { routines, workoutSessions, workoutSets } from '../schema';
 import { createTestDb, type TestDb } from '../testing/createTestDb';
 import type { SaveWorkoutSessionInput, SaveWorkoutSetInput } from '@/types/workout';
 
@@ -75,6 +75,16 @@ describe('workoutRepository', () => {
       const rows = db().select().from(workoutSets).all();
       expect(rows).toHaveLength(2);
       expect(rows.every((r) => r.sessionId === saved.id && r.completed)).toBe(true);
+    });
+
+    it('conserva routineId si la rutina existe y lo anula si se borró durante la sesión', () => {
+      const routine = db().insert(routines).values({ name: 'Pierna' }).returning().get();
+      expect(saveWorkoutSession(sessionInput({ routineId: routine.id }), db()).routineId).toBe(
+        routine.id,
+      );
+      const orphan = saveWorkoutSession(sessionInput({ routineId: 'rutina-borrada' }), db());
+      expect(orphan.routineId).toBeNull();
+      expect(db().select().from(workoutSets).all()).toHaveLength(4);
     });
 
     it('calcula durationSeconds a partir de startedAt y endedAt', () => {
