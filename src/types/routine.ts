@@ -142,8 +142,10 @@ export interface NormalizedRoutineInput {
 export interface RoutineFilters {
   /** Búsqueda por nombre, sin distinguir mayúsculas (LIKE escapado). */
   search?: string;
-  /** `'coach'` = `is_from_coach = 1`, `'mine'` = `is_from_coach = 0`. Por defecto `'all'`. */
-  origin?: 'all' | 'coach' | 'mine';
+  /** Solo rutinas de la entrenadora (`is_from_coach = 1`). */
+  onlyCoach?: boolean;
+  /** Solo rutinas propias (`is_from_coach = 0`). Si `onlyCoach` y `onlyMine` van juntos, no se filtra por origen. */
+  onlyMine?: boolean;
 }
 
 /**
