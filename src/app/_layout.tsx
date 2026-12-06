@@ -8,6 +8,7 @@ import '../global.css';
 
 import { useColorScheme } from '@/components/useColorScheme';
 import { useDatabaseMigrations } from '@/db/client';
+import { seedIfEmpty } from '@/db/seed';
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -19,6 +20,22 @@ export const unstable_settings = {
   anchor: '(tabs)',
 };
 
+// Datos iniciales: se ejecuta una única vez por arranque, justo después de migrar.
+// `seedIfEmpty` es síncrono e idempotente (no inserta nada si ya hay ejercicios).
+// Si falla, se registra el aviso y la app continúa con la biblioteca vacía.
+let seedAttempted = false;
+function ensureSeeded(): true {
+  if (!seedAttempted) {
+    seedAttempted = true;
+    try {
+      seedIfEmpty();
+    } catch (e) {
+      console.warn('No se pudieron cargar los datos iniciales:', e);
+    }
+  }
+  return true;
+}
+
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
 
@@ -28,23 +45,21 @@ export default function RootLayout() {
   });
 
   const { success: migrated, error: migrationError } = useDatabaseMigrations();
+  const seeded = migrated && ensureSeeded();
 
   // Expo Router uses Error Boundaries to catch errors in the navigation tree.
   useEffect(() => {
     if (error) throw error;
   }, [error]);
 
-  // La base de datos debe estar migrada antes de mostrar cualquier pantalla.
-  const ready = loaded && migrated;
+  // La base de datos debe estar migrada y sembrada antes de mostrar cualquier pantalla.
+  const ready = loaded && migrated && seeded;
 
   useEffect(() => {
     if (ready || migrationError) {
       SplashScreen.hideAsync();
     }
   }, [ready, migrationError]);
-
-  // SEED: cuando exista el seeding inicial (Fase 1), ejecutarlo aquí tras `migrated`
-  // y antes de poner `ready` a true (p. ej. un hook `useDatabaseSeed(migrated)`).
 
   if (migrationError) {
     return (
