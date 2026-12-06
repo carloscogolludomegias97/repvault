@@ -152,7 +152,7 @@ export interface WorkoutRepositoryContract {
   /** Más reciente primero (`started_at DESC`). */
   getWorkoutHistory(query?: WorkoutHistoryQuery): WorkoutHistoryItem[];
   getWorkoutSessionDetail(sessionId: string): WorkoutSessionDetail | undefined;
-  getLastPerformance(exerciseId: string): LastPerformance | null;
+  getLastPerformanceByExercise(exerciseId: string): LastPerformance | null;
   /** Borra la sesión (sus series caen por CASCADE). */
   deleteWorkoutSession(sessionId: string): boolean;
 }

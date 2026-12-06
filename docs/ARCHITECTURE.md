@@ -182,7 +182,7 @@ sequenceDiagram
     S-->>KV: persist (activeSession)
     U->>UI: Añadir ejercicio
     UI->>S: addExerciseToSession(exercise)
-    S->>R: getLastPerformance(exerciseId)
+    S->>R: getLastPerformanceByExercise(exerciseId)
     R->>DB: SELECT (índices exercise_id / ended_at)
     S-->>KV: persist
     loop Cada serie

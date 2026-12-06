@@ -48,3 +48,25 @@ export function toSaveWorkoutSessionInput(
     sets,
   };
 }
+
+export interface ActiveSessionSummary {
+  /** Ejercicios con al menos una serie completada válida. */
+  exerciseCount: number;
+  /** Series completadas válidas (`reps >= 1`). */
+  completedSets: number;
+  totalVolumeKg: number;
+}
+
+/** Resumen de lo que se guardaría al terminar (mismo criterio que `toSaveWorkoutSessionInput`). */
+export function summarizeActiveSession(session: ActiveSession): ActiveSessionSummary {
+  let exerciseCount = 0;
+  let completedSets = 0;
+  let totalVolumeKg = 0;
+  for (const exercise of session.exercises) {
+    const done = exercise.sets.filter((s) => s.completed && (s.reps ?? 0) >= 1);
+    if (done.length > 0) exerciseCount += 1;
+    completedSets += done.length;
+    for (const s of done) totalVolumeKg += setVolumeKg(s.weightKg, s.reps);
+  }
+  return { exerciseCount, completedSets, totalVolumeKg };
+}
