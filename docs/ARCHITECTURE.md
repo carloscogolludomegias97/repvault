@@ -141,3 +141,22 @@ erDiagram
 | `npm run lint` | `expo lint` |
 | `npm test` | `jest` |
 | `npm run db:generate` | `drizzle-kit generate` |
+
+## 8. Datos iniciales (seed)
+- `src/db/seed.ts` exporta `SEED_EXERCISES` (10 ejercicios de ejemplo en español, con notas técnicas detalladas de la entrenadora) y `seedIfEmpty(db = appDb)`.
+- `seedIfEmpty` comprueba si `exercises` está vacía y, solo en ese caso, inserta todos los ejemplos en una única transacción. Devuelve el número insertado (0 si ya había datos), así que es seguro ejecutarlo en cada arranque.
+- `src/app/_layout.tsx` lo llama una vez tras `useDatabaseMigrations()` y antes de ocultar el splash. Si falla, avisa con `console.warn` y la app continúa.
+
+## 9. Testing
+Tres niveles, todos con Jest (`npm test`):
+
+| Nivel | Ubicación | Entorno | Cómo |
+|---|---|---|---|
+| Datos (repositorios, seed, esquema) | `src/db/__tests__/` | `@jest-environment node` | `createTestDb()` (SQLite en memoria vía better-sqlite3 con las mismas migraciones). Los repositorios reciben la BD inyectada; nunca usan `expo-sqlite`. |
+| Store (Zustand) | `src/store/__tests__/` | `node` | `createExerciseStore(testDb.db)`: se crea una instancia del store por test con la BD de prueba. Se usa `getState()`. |
+| Componentes y pantallas | `src/__tests__/` (fuera de `src/app/`) | `jest-expo` (por defecto) | `@testing-library/react-native` v14 (`await render`, `await fireEvent`, `screen`). Se mockea `@/db/client` para que el `db` por defecto sea la BD en memoria, y `expo-router` (`useRouter` con `push` mockeado y `useFocusEffect` como `useEffect`). |
+
+Notas:
+- Los tests de pantalla no van dentro de `src/app/` porque Expo Router trata cada fichero de esa carpeta como una ruta.
+- `jest.setup.js` sustituye `expo-sqlite` por un stub que falla si se usa sin inyectar la base de datos.
+- Ningún test toca la base de datos real del dispositivo ni la red.
