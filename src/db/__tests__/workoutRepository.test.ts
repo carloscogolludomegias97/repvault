@@ -2,13 +2,17 @@
 import { createExercise, deleteExercise, ExerciseInUseError } from '../repositories/exerciseRepository';
 import {
   deleteWorkoutSession,
+  getGlobalStats,
   getLastPerformanceByExercise,
+  getUnsyncedSessions,
   getWorkoutHistory,
+  getWorkoutSessionById,
   getWorkoutSessionDetail,
+  markSessionSynced,
   saveWorkoutSession,
   WorkoutValidationError,
 } from '../repositories/workoutRepository';
-import { routines, workoutSessions, workoutSets } from '../schema';
+import { exercises, routines, workoutSessions, workoutSets } from '../schema';
 import { createTestDb, type TestDb } from '../testing/createTestDb';
 import type { SaveWorkoutSessionInput, SaveWorkoutSetInput } from '@/types/workout';
 
@@ -365,6 +369,107 @@ describe('workoutRepository', () => {
       deleteWorkoutSession(saved.id, db());
 
       expect(deleteExercise(remo, db())).toBe(true);
+    });
+  });
+
+  describe('Salud (Fase 4)', () => {
+    /** Inserta una serie cruda para controlar `completed` y la sesión. */
+    const insertRawSet = (
+      sessionId: string,
+      exerciseId: string,
+      setNumber: number,
+      weightKg: number,
+      reps: number,
+      completed: boolean,
+    ) => {
+      db()
+        .insert(workoutSets)
+        .values({ sessionId, exerciseId, exerciseOrder: 0, setNumber, weightKg, reps, completed })
+        .run();
+    };
+
+    describe('getWorkoutSessionById', () => {
+      it('devuelve la fila de la sesión sin series', () => {
+        const saved = saveWorkoutSession(sessionInput({ notes: 'ok' }), db());
+        const row = getWorkoutSessionById(saved.id, db());
+        expect(row).toMatchObject({ id: saved.id, name: 'Pierna', notes: 'ok', syncedToHealth: false });
+        expect(row).not.toHaveProperty('sets');
+      });
+
+      it('devuelve undefined si no existe', () => {
+        expect(getWorkoutSessionById('no-existe', db())).toBeUndefined();
+      });
+    });
+
+    describe('markSessionSynced', () => {
+      it('marca synced_to_health y devuelve true', () => {
+        const saved = saveWorkoutSession(sessionInput(), db());
+
+        expect(markSessionSynced(saved.id, db())).toBe(true);
+
+        expect(getWorkoutSessionById(saved.id, db())?.syncedToHealth).toBe(true);
+      });
+
+      it('devuelve true aunque ya estuviera marcada (idempotente)', () => {
+        const saved = saveWorkoutSession(sessionInput(), db());
+        markSessionSynced(saved.id, db());
+
+        expect(markSessionSynced(saved.id, db())).toBe(true);
+        expect(getWorkoutSessionById(saved.id, db())?.syncedToHealth).toBe(true);
+      });
+
+      it('devuelve false si la sesión no existe', () => {
+        expect(markSessionSynced('no-existe', db())).toBe(false);
+      });
+    });
+
+    describe('getUnsyncedSessions', () => {
+      it('solo devuelve sesiones terminadas y no sincronizadas, la más antigua primero', () => {
+        insertRawSession('tarde', at('2026-12-02T10:00:00Z'), at('2026-12-02T11:00:00Z'));
+        insertRawSession('temprano', at('2026-12-01T10:00:00Z'), at('2026-12-01T11:00:00Z'));
+        insertRawSession('en-curso', at('2026-12-03T10:00:00Z'), null);
+        insertRawSession('ya-sync', at('2026-11-30T10:00:00Z'), at('2026-11-30T11:00:00Z'));
+        markSessionSynced('ya-sync', db());
+
+        const pending = getUnsyncedSessions(db()).map((s) => s.id);
+
+        expect(pending).toEqual(['temprano', 'tarde']);
+      });
+
+      it('devuelve [] si no hay pendientes', () => {
+        expect(getUnsyncedSessions(db())).toEqual([]);
+      });
+    });
+
+    describe('getGlobalStats', () => {
+      it('devuelve ceros en una BD vacía', () => {
+        db().delete(exercises).run(); // la BD de prueba arranca con 3 ejercicios
+        expect(getGlobalStats(db())).toEqual({ totalWorkouts: 0, totalVolumeKg: 0, totalExercises: 0 });
+      });
+
+      it('cuenta solo sesiones terminadas, volumen de series completadas y todos los ejercicios de la biblioteca', () => {
+        // Terminada: 2 series completadas (100×5 + 80×8 = 1140).
+        insertRawSession('s-ok', at('2026-12-01T10:00:00Z'), at('2026-12-01T11:00:00Z'));
+        insertRawSet('s-ok', sentadilla, 1, 100, 5, true);
+        insertRawSet('s-ok', sentadilla, 2, 80, 8, true);
+        // Terminada pero con una serie sin completar: no suma volumen.
+        insertRawSession('s-parcial', at('2026-12-02T10:00:00Z'), at('2026-12-02T11:00:00Z'));
+        insertRawSet('s-parcial', press, 1, 60, 10, true);
+        insertRawSet('s-parcial', press, 2, 999, 10, false);
+        // En curso: ni sesión contada ni volumen.
+        insertRawSession('s-curso', at('2026-12-03T10:00:00Z'), null);
+        insertRawSet('s-curso', remo, 1, 40, 10, true);
+
+        expect(getGlobalStats(db())).toEqual({
+          totalWorkouts: 2,
+          totalVolumeKg: 1140 + 600,
+          totalExercises: 3,
+        });
+      });
+
+      it('totalExercises cuenta la biblioteca aunque no haya entrenamientos', () => {
+        expect(getGlobalStats(db())).toMatchObject({ totalWorkouts: 0, totalVolumeKg: 0, totalExercises: 3 });
+      });
     });
   });
 });
