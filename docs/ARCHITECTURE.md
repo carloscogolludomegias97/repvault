@@ -223,7 +223,8 @@ sequenceDiagram
 - Vive en un fichero SQLite propio (`ExpoSQLiteStorage`), separado de `repvault.db`: la sesión en curso no contamina el historial ni las migraciones de Drizzle.
 - `partialize` persiste solo `PersistedWorkoutState` (`activeSession`, `previousPerformance`, `restDurationSeconds`, `restTimerSeconds`, `restEndsAt`, `isRestTimerRunning`); nunca `error` ni `isSaving`. Clave `repvault-active-workout`, `version: 1` (subir y añadir `migrate` si cambia la forma).
 - Todo lo persistido es JSON puro: fechas como epoch ms (de ahí `LastPerformance.performedAt: number`).
-- Como el temporizador no hace "tick" dentro del store, solo se escribe en disco ante acciones de usuario (unos pocos KB).
+- Como el temporizador no hace "tick" dentro del store, solo se escribe en disco ante acciones de usuario (unos pocos KB); `updateSet` escribe en cada pulsación de tecla (escritura síncrona de unos pocos KB en el kv-store). Aceptable a esta escala; si se nota latencia al teclear, coalescer escrituras en `sqliteKvStorage` (debounce + flush en `AppState` background).
+- Navegación: al terminar, `router.replace('/workout/[id]')` (atrás vuelve a la pestaña Entrenar); al descartar, `router.dismissTo('/workout')` (vuelve a la instancia existente de `(tabs)`; `replace` apilaría una segunda).
 - **Alternativa descartada:** escribir la sesión en `workout_sessions` con `ended_at = NULL` y actualizar en cada serie. Más escrituras, mezcla sesiones a medias con el historial y obliga a filtrar `ended_at IS NOT NULL` en todas partes. Se mantiene el filtro igualmente como defensa.
 
 ### 10.4 Guardado al terminar (transacción)
@@ -251,7 +252,8 @@ La sesión activa nunca está en `repvault.db`, así que no hace falta excluirla
   - `restEndsAt`: epoch ms de fin, o `null`.
   - `isRestTimerRunning`: `restEndsAt !== null`.
 - Acciones: `startRestTimer(seconds = restDurationSeconds)`, `addRestTime(delta)` (mueve `restEndsAt` y `restTimerSeconds`; si queda ≤ 0, detiene), `stopRestTimer()`.
-- El valor visible lo calcula la UI con un `setInterval` local (p. ej. 250–500 ms) que solo fuerza re-render; cuando el restante llega a 0 la UI llama a `stopRestTimer()` (y en el futuro, vibración/notificación local). El store no hace tick.
+- El valor visible lo calcula la UI con un `setInterval` local (`useNow`, 250–500 ms) que solo fuerza re-render, y solo en el componente que muestra el tiempo (`ActiveSessionHeader`, `RestTimerBanner`), no en toda la pantalla. El store no hace tick.
+- Fin del descanso: `RestTimerBanner` llama a `onExpire(restEndsAt)` y la pantalla solo ejecuta `stopRestTimer()` si `restEndsAt` del store sigue siendo ese valor (evita cancelar un descanso recién arrancado si se completa una serie justo cuando el anterior llega a 0). Vibra solo si el fin se observa en vivo (< 3 s de retraso), no al reabrir la app o volver a la pantalla con un descanso ya vencido. Notificación local en segundo plano: pendiente.
 - Formato: `formatDuration(s)` → `mm:ss` o `h:mm:ss`.
 
 ### 10.8 Testing del Workout Player

@@ -63,11 +63,22 @@ export default function ActiveWorkoutScreen() {
         onPress: () => {
           setLeaving(true);
           discardSession();
-          router.replace('/workout');
+          // dismissTo vuelve a la instancia existente de (tabs). `replace` crearía una segunda
+          // instancia de (tabs) encima de la original (gesto/atrás revelaría la primera).
+          router.dismissTo('/workout');
         },
       },
     ]);
   }, [discardSession, router]);
+
+  // Fin natural del descanso: solo detiene el descanso que expiró. Si entre el render y el
+  // efecto se arrancó otro (serie completada justo a 0), no lo cancela.
+  const expireRest = useCallback(
+    (endsAt: number) => {
+      if (useWorkoutStore.getState().restEndsAt === endsAt) stopRestTimer();
+    },
+    [stopRestTimer],
+  );
 
   const confirmFinish = useCallback(
     (notes: string) => {
@@ -138,6 +149,7 @@ export default function ActiveWorkoutScreen() {
           totalSeconds={restTimerSeconds}
           onAddTime={addRestTime}
           onStop={stopRestTimer}
+          onExpire={expireRest}
         />
       ) : null}
 

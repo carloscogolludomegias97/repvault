@@ -14,13 +14,14 @@ jest.mock('@/db/client', () => {
 });
 
 const mockPush = jest.fn();
+const mockNavigate = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
 
 jest.mock('expo-router', () => {
   const React = jest.requireActual('react');
   return {
-    useRouter: () => ({ push: mockPush, replace: mockReplace, back: mockBack }),
+    useRouter: () => ({ push: mockPush, navigate: mockNavigate, replace: mockReplace, back: mockBack }),
     useFocusEffect: (cb: () => void) => React.useEffect(cb, [cb]),
   };
 });
@@ -57,6 +58,7 @@ function seedHistorySession(name: string, daysAgo: number) {
 describe('EntrenarScreen (pestaña Entrenar)', () => {
   beforeEach(() => {
     mockPush.mockClear();
+    mockNavigate.mockClear();
     mockReplace.mockClear();
     resetStore();
     db.delete(workoutSets).run();
@@ -97,7 +99,7 @@ describe('EntrenarScreen (pestaña Entrenar)', () => {
     const session = useWorkoutStore.getState().activeSession;
     expect(session).not.toBeNull();
     expect(session?.name).toBe('Entrenamiento libre');
-    expect(mockPush).toHaveBeenCalledWith('/workout/active');
+    expect(mockNavigate).toHaveBeenCalledWith('/workout/active');
   });
 
   it('con una sesión activa muestra "Continuar" en lugar de "Iniciar" y navega al entrenamiento', async () => {
@@ -112,6 +114,6 @@ describe('EntrenarScreen (pestaña Entrenar)', () => {
 
     await fireEvent.press(screen.getByTestId('resume-workout-button'));
 
-    expect(mockPush).toHaveBeenCalledWith('/workout/active');
+    expect(mockNavigate).toHaveBeenCalledWith('/workout/active');
   });
 });

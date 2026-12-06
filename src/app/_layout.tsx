@@ -89,7 +89,8 @@ function RootLayoutNav() {
         <Stack.Screen name="exercise/[id]" options={{ title: 'Editar ejercicio' }} />
         <Stack.Screen
           name="workout/active"
-          options={{ title: 'Entrenamiento', gestureEnabled: false, headerBackVisible: false }}
+          // Sin swipe-back para evitar salidas accidentales; el botón atrás sí minimiza (la sesión sigue persistida).
+          options={{ title: 'Entrenamiento', gestureEnabled: false }}
         />
         <Stack.Screen name="workout/[id]" options={{ title: 'Sesión' }} />
       </Stack>

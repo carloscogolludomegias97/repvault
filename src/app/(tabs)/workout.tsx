@@ -67,7 +67,8 @@ export default function EntrenarScreen() {
     }, []),
   );
 
-  const openActive = () => router.push('/workout/active');
+  // navigate (no push): un doble toque no apila dos pantallas de entrenamiento activo.
+  const openActive = () => router.navigate('/workout/active');
   const startNew = () => {
     startSession();
     openActive();

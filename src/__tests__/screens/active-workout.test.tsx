@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { eq } from 'drizzle-orm';
-import { Alert } from 'react-native';
+import { Alert, Vibration } from 'react-native';
 
 import ActiveWorkoutScreen from '@/app/workout/active';
 import { db } from '@/db/client';
@@ -19,12 +19,13 @@ jest.mock('@/db/client', () => {
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
+const mockDismissTo = jest.fn();
 
 jest.mock('expo-router', () => {
   const React = jest.requireActual('react');
   const { Text } = jest.requireActual('react-native');
   return {
-    useRouter: () => ({ push: mockPush, replace: mockReplace, back: mockBack }),
+    useRouter: () => ({ push: mockPush, replace: mockReplace, back: mockBack, dismissTo: mockDismissTo }),
     useFocusEffect: (cb: () => void) => React.useEffect(cb, [cb]),
     Redirect: ({ href }: { href: string }) => React.createElement(Text, { testID: 'redirect' }, href),
     Stack: { Screen: () => null },
@@ -62,6 +63,7 @@ describe('ActiveWorkoutScreen (entrenamiento activo)', () => {
   beforeEach(() => {
     mockPush.mockClear();
     mockReplace.mockClear();
+    mockDismissTo.mockClear();
     jest.restoreAllMocks();
     resetStore();
     db.delete(workoutSets).run();
@@ -163,6 +165,21 @@ describe('ActiveWorkoutScreen (entrenamiento activo)', () => {
     await fireEvent.press(screen.getByTestId('rest-minus-15'));
     expect(store().restEndsAt).toBe((endsAt ?? 0) - 15_000);
     expect(screen.getByTestId('rest-timer-banner')).toBeOnTheScreen();
+  });
+
+  it('un descanso ya vencido al montar se detiene sin vibrar', async () => {
+    const vibrateSpy = jest.spyOn(Vibration, 'vibrate').mockImplementation(() => {});
+    startWithSentadilla();
+    useWorkoutStore.setState({
+      restEndsAt: Date.now() - 60_000,
+      restTimerSeconds: 90,
+      isRestTimerRunning: true,
+    });
+    await render(<ActiveWorkoutScreen />);
+
+    expect(store().isRestTimerRunning).toBe(false);
+    expect(screen.queryByTestId('rest-timer-banner')).toBeNull();
+    expect(vibrateSpy).not.toHaveBeenCalled();
   });
 
   it('Saltar oculta el banner de descanso', async () => {
@@ -291,7 +308,8 @@ describe('ActiveWorkoutScreen (entrenamiento activo)', () => {
     confirm?.onPress?.();
 
     expect(store().activeSession).toBeNull();
-    expect(mockReplace).toHaveBeenCalledWith('/workout');
+    expect(mockDismissTo).toHaveBeenCalledWith('/workout');
+    expect(mockReplace).not.toHaveBeenCalled();
     expect(countSessions()).toBe(baseline);
   });
 });

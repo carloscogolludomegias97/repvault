@@ -10,21 +10,32 @@ interface RestTimerBannerProps {
   /** Duración total del descanso en curso (para la barra de progreso). */
   totalSeconds: number;
   onAddTime: (deltaSeconds: number) => void;
-  /** Se llama al saltar o cuando el descanso llega a 0. */
+  /** Se llama al pulsar "Saltar". */
   onStop: () => void;
+  /** Se llama cuando el descanso que termina en `endsAt` llega a 0. */
+  onExpire: (endsAt: number) => void;
 }
 
-export function RestTimerBanner({ restEndsAt, totalSeconds, onAddTime, onStop }: RestTimerBannerProps) {
+/** Solo vibra si el fin se observa "en vivo" (no al reabrir la app o volver a la pantalla). */
+const VIBRATE_WINDOW_MS = 3000;
+
+export function RestTimerBanner({
+  restEndsAt,
+  totalSeconds,
+  onAddTime,
+  onStop,
+  onExpire,
+}: RestTimerBannerProps) {
   const now = useNow(250);
   const remaining = computeRemainingSeconds(restEndsAt, now);
   const progress = totalSeconds > 0 ? Math.min(1, Math.max(0, remaining / totalSeconds)) : 0;
 
   useEffect(() => {
     if (remaining <= 0) {
-      Vibration.vibrate(400);
-      onStop();
+      if (Date.now() - restEndsAt < VIBRATE_WINDOW_MS) Vibration.vibrate(400);
+      onExpire(restEndsAt);
     }
-  }, [remaining, onStop]);
+  }, [remaining, restEndsAt, onExpire]);
 
   return (
     <View
