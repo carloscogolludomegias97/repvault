@@ -15,7 +15,7 @@ export {
 } from 'expo-router';
 
 export const unstable_settings = {
-  // Ensure that reloading on `/modal` keeps a back button present.
+  // Ensure that reloading on a nested route keeps a back button present.
   anchor: '(tabs)',
 };
 
@@ -70,7 +70,8 @@ function RootLayoutNav() {
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="exercise/new" options={{ title: 'Nuevo ejercicio' }} />
+        <Stack.Screen name="exercise/[id]" options={{ title: 'Editar ejercicio' }} />
       </Stack>
     </ThemeProvider>
   );

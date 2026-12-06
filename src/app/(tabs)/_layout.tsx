@@ -1,10 +1,19 @@
+import { Tabs } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { Link, Tabs } from 'expo-router';
-import { Pressable } from 'react-native';
+import type { ColorValue } from 'react-native';
+import type { ComponentProps } from 'react';
 
-import Colors from '@/constants/Colors';
-import { useColorScheme } from '@/components/useColorScheme';
 import { useClientOnlyValue } from '@/components/useClientOnlyValue';
+import { useColorScheme } from '@/components/useColorScheme';
+
+type SymbolName = ComponentProps<typeof SymbolView>['name'];
+
+function TabIcon({ name, color }: { name: SymbolName; color: ColorValue }) {
+  return <SymbolView name={name} tintColor={color} size={28} />;
+}
+
+const TINT_LIGHT = '#4f46e5';
+const TINT_DARK = '#a5b4fc';
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
@@ -12,56 +21,44 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: Colors[colorScheme].tint,
-        // Disable the static render of the header on web
-        // to prevent a hydration error in React Navigation v6.
+        tabBarActiveTintColor: colorScheme === 'dark' ? TINT_DARK : TINT_LIGHT,
+        tabBarLabelStyle: { fontSize: 12, fontWeight: '600' },
+        // Disable the static render of the header on web to prevent a hydration error.
         headerShown: useClientOnlyValue(false, true),
       }}>
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Tab One',
+          title: 'Ejercicios',
           tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{
-                ios: 'chevron.left.forwardslash.chevron.right',
-                android: 'code',
-                web: 'code',
-              }}
-              tintColor={color}
-              size={28}
-            />
-          ),
-          headerRight: () => (
-            <Link href="/modal" asChild>
-              <Pressable style={{ marginRight: 15 }}>
-                {({ pressed }) => (
-                  <SymbolView
-                    name={{ ios: 'info.circle', android: 'info', web: 'info' }}
-                    size={25}
-                    tintColor={Colors[colorScheme].text}
-                    style={{ opacity: pressed ? 0.5 : 1 }}
-                  />
-                )}
-              </Pressable>
-            </Link>
+            <TabIcon name={{ ios: 'dumbbell.fill', android: 'fitness_center', web: 'fitness_center' }} color={color} />
           ),
         }}
       />
       <Tabs.Screen
-        name="two"
+        name="routines"
         options={{
-          title: 'Tab Two',
+          title: 'Rutinas',
           tabBarIcon: ({ color }) => (
-            <SymbolView
-              name={{
-                ios: 'chevron.left.forwardslash.chevron.right',
-                android: 'code',
-                web: 'code',
-              }}
-              tintColor={color}
-              size={28}
-            />
+            <TabIcon name={{ ios: 'list.bullet.rectangle', android: 'list_alt', web: 'list_alt' }} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="workout"
+        options={{
+          title: 'Entrenar',
+          tabBarIcon: ({ color }) => (
+            <TabIcon name={{ ios: 'figure.strengthtraining.traditional', android: 'directions_run', web: 'directions_run' }} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          title: 'Perfil',
+          tabBarIcon: ({ color }) => (
+            <TabIcon name={{ ios: 'person.fill', android: 'person', web: 'person' }} color={color} />
           ),
         }}
       />
