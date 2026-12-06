@@ -1,0 +1,44 @@
+/**
+ * Formateo y parseo de valores del Workout Player (puro, sin dependencias de RN).
+ */
+
+/** Acepta coma o punto decimal. Devuelve `null` si está vacío o no es un número >= 0. */
+export function parseDecimalInput(text: string): number | null {
+  const normalized = text.trim().replace(',', '.');
+  if (normalized === '') return null;
+  const value = Number(normalized);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/** Entero >= 0 o `null` (vacío / inválido). */
+export function parseIntegerInput(text: string): number | null {
+  const normalized = text.trim();
+  if (!/^\d+$/.test(normalized)) return null;
+  return Number(normalized);
+}
+
+/** "40", "42,5" (coma española); `null` -> "". */
+export function formatNumberInput(value: number | null): string {
+  if (value === null) return '';
+  return String(Math.round(value * 100) / 100).replace('.', ',');
+}
+
+/** "40 kg × 10". */
+export function formatSetReference(weightKg: number, reps: number): string {
+  return `${formatNumberInput(weightKg)} kg × ${reps}`;
+}
+
+/** "1.250 kg" */
+export function formatVolumeKg(kg: number): string {
+  return `${Math.round(kg).toLocaleString('es-ES')} kg`;
+}
+
+/** "sáb, 6 dic 2026" */
+export function formatSessionDate(date: Date): string {
+  return date.toLocaleDateString('es-ES', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}

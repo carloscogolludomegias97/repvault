@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ExerciseForm } from '@/components/exercises/ExerciseForm';
 import { getExerciseById } from '@/db/repositories/exerciseRepository';
 import { useExerciseStore } from '@/store/useExerciseStore';
+import { useWorkoutStore } from '@/store/useWorkoutStore';
 
 export default function ExerciseDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -27,6 +28,15 @@ export default function ExerciseDetailScreen() {
   }
 
   const confirmDelete = () => {
+    const inActiveSession = useWorkoutStore
+      .getState()
+      .activeSession?.exercises.some((e) => e.exerciseId === exercise.id);
+    if (inActiveSession) {
+      setMessage(
+        'Este ejercicio está en tu entrenamiento en curso. Termínalo o quítalo del entrenamiento antes de eliminarlo.',
+      );
+      return;
+    }
     Alert.alert('Eliminar ejercicio', `¿Seguro que quieres eliminar "${exercise.name}"?`, [
       { text: 'Cancelar', style: 'cancel' },
       {

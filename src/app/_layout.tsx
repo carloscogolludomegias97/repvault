@@ -87,6 +87,11 @@ function RootLayoutNav() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="exercise/new" options={{ title: 'Nuevo ejercicio' }} />
         <Stack.Screen name="exercise/[id]" options={{ title: 'Editar ejercicio' }} />
+        <Stack.Screen
+          name="workout/active"
+          options={{ title: 'Entrenamiento', gestureEnabled: false, headerBackVisible: false }}
+        />
+        <Stack.Screen name="workout/[id]" options={{ title: 'Sesión' }} />
       </Stack>
     </ThemeProvider>
   );
