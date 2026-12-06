@@ -28,7 +28,7 @@ export function formatSetReference(weightKg: number, reps: number): string {
   return `${formatNumberInput(weightKg)} kg × ${reps}`;
 }
 
-/** "1.250 kg" */
+/** Volumen en kg con formato es-ES (p. ej. "980 kg", "12.500 kg"; es-ES no agrupa cifras de 4 dígitos). */
 export function formatVolumeKg(kg: number): string {
   return `${Math.round(kg).toLocaleString('es-ES')} kg`;
 }

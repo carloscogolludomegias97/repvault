@@ -162,6 +162,12 @@ Notas:
 - `jest.setup.js` sustituye `expo-sqlite` por un stub que falla si se usa sin inyectar la base de datos.
 - Ningún test toca la base de datos real del dispositivo ni la red.
 
+### Cobertura de tests del Workout Player (Fase 2)
+- `src/db/__tests__/workoutRepository.test.ts`: guardado en transacción (rollback completo ante FK inválida, validaciones, idempotencia por `id`), historial (orden, `limit`/`offset`, agregados, exclusión de sesiones sin `endedAt`), detalle agrupado, último rendimiento por ejercicio y borrado con CASCADE.
+- `src/utils/__tests__/` (`time`, `workout`, `format`): formateo de duraciones, cálculo de restante/transcurrido, conversión a `SaveWorkoutSessionInput`, resumen de sesión y parseo de entradas decimales.
+- `src/store/__tests__/useWorkoutStore.test.ts`: flujo completo (sesión, series, descanso, guardado y descarte) y persistencia entre reinicios con un segundo store sobre el mismo almacenamiento.
+- `src/__tests__/screens/workout-tab.test.tsx` y `active-workout.test.tsx`: pestaña Entrenar (inicio, continuar, historial) y pantalla activa (redirección, series, descanso, notas, terminar y descartar). Usan una BD en memoria mediante `jest.mock('@/db/client')`; `expo-router` se mockea.
+
 ## 10. Workout Player (Fase 2)
 
 Contratos en `src/types/workout.ts`; utilidades puras en `src/utils/time.ts` y `src/utils/workout.ts`; almacenamiento de persistencia en `src/store/persistStorage.ts`. Implementación: `src/db/repositories/workoutRepository.ts` y `src/store/useWorkoutStore.ts`.
