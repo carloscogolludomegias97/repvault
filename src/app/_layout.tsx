@@ -26,7 +26,7 @@ export const unstable_settings = {
 // Si falla, se registra el aviso y la app continúa con la biblioteca vacía.
 // Rutinas de ejemplo: se siembran una única vez por instalación. La marca en el kv-store evita
 // re-sembrar si el usuario borra todas sus rutinas a propósito (seedRoutinesIfEmpty solo mira la tabla).
-const SEED_ROUTINES_FLAG_KEY ='repvault-seed-routines-v1';
+const SEED_ROUTINES_FLAG_KEY = 'repvault-seed-routines-v1';
 
 let seedAttempted = false;
 function ensureSeeded(): true {

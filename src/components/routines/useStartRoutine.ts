@@ -19,9 +19,18 @@ export function useStartRoutine(): (routineId: string) => void {
         Alert.alert('Rutina no encontrada', 'Puede que se haya eliminado.');
         return;
       }
+      if (routine.exercises.length === 0) {
+        Alert.alert('Rutina vacía', 'Añade ejercicios a la rutina antes de entrenar.');
+        return;
+      }
       const { activeSession, discardSession, startSessionFromRoutine } = useWorkoutStore.getState();
       // navigate (no push): un doble toque no apila dos pantallas de entrenamiento.
       const open = () => router.navigate('/workout/active');
+      // La sesión en curso ya es de esta rutina (p. ej. doble toque en "Entrenar"): continuar sin preguntar.
+      if (activeSession?.routineId === routine.id) {
+        open();
+        return;
+      }
       if (!activeSession) {
         startSessionFromRoutine(routine);
         open();

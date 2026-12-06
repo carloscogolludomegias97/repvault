@@ -314,7 +314,7 @@ sequenceDiagram
         L->>S: startSessionFromRoutine(routineDetail)
         S->>W: getLastPerformanceByExercise(...) por ejercicio
         S-->>L: id de la sesión
-        L->>L: router.push('/workout/active')
+        L->>L: router.navigate('/workout/active')
     end
     loop Cada serie
         U->>S: updateSet / toggleSetCompleted

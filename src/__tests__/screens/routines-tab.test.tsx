@@ -183,6 +183,35 @@ describe('RoutinesScreen (pestaña Rutinas)', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
+  it('un doble toque en "Entrenar" continúa la misma sesión sin preguntar', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<RoutinesScreen />);
+    await waitFor(() => expect(visibleNames()).toHaveLength(2));
+    const id = idOf(INFERIOR);
+
+    await fireEvent.press(screen.getByTestId(`routine-train-${id}`));
+    const sessionId = useWorkoutStore.getState().activeSession?.id;
+    await fireEvent.press(screen.getByTestId(`routine-train-${id}`));
+
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(useWorkoutStore.getState().activeSession?.id).toBe(sessionId);
+    expect(mockNavigate).toHaveBeenCalledTimes(2);
+  });
+
+  it('no inicia una rutina sin ejercicios', async () => {
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const id = idOf(INFERIOR);
+    db.delete(routineExercises).run();
+    await render(<RoutinesScreen />);
+    await waitFor(() => expect(visibleNames()).toHaveLength(2));
+
+    await fireEvent.press(screen.getByTestId(`routine-train-${id}`));
+
+    expect(alertSpy).toHaveBeenCalledWith('Rutina vacía', expect.any(String));
+    expect(useWorkoutStore.getState().activeSession).toBeNull();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   describe('con una sesión activa', () => {
     let alertSpy: jest.SpyInstance;
 

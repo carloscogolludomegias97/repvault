@@ -1,5 +1,5 @@
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { EmptyState } from '@/components/EmptyState';
@@ -63,8 +63,13 @@ export default function RoutineDetailScreen() {
   const deleteRoutine = useRoutineStore((s) => s.deleteRoutine);
   const duplicateRoutine = useRoutineStore((s) => s.duplicateRoutine);
   const clearError = useRoutineStore((s) => s.clearError);
-  const [routine, setRoutine] = useState<RoutineDetail | undefined>(undefined);
+  // Lectura síncrona inicial: evita pintar "Rutina no encontrada" en el primer frame
+  // (useFocusEffect corre después del primer render). El foco la refresca al volver de editar.
+  const [routine, setRoutine] = useState<RoutineDetail | undefined>(() =>
+    id ? getRoutineById(id) : undefined,
+  );
   const [message, setMessage] = useState<string | null>(null);
+  const duplicatedRef = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -105,9 +110,12 @@ export default function RoutineDetailScreen() {
   };
 
   const duplicate = () => {
+    // Evita dos copias por doble toque antes de que la navegación desmonte la pantalla.
+    if (duplicatedRef.current) return;
     clearError();
     const copy = duplicateRoutine(routine.id);
     if (copy) {
+      duplicatedRef.current = true;
       router.replace({ pathname: '/routine/[id]', params: { id: copy.id } });
       return;
     }
