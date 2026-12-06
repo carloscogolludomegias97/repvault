@@ -162,6 +162,8 @@ Tres niveles, todos con Jest (`npm test`):
 Notas:
 - Los tests de pantalla no van dentro de `src/app/` porque Expo Router trata cada fichero de esa carpeta como una ruta.
 - `jest.setup.js` sustituye `expo-sqlite` por un stub que falla si se usa sin inyectar la base de datos.
+- Librerías nativas de salud (Fase 4): mocks manuales en `__mocks__/` (raíz) para `@kingstinct/react-native-healthkit` y `react-native-health-connect`. `jest.config.js` incluye `<rootDir>/__mocks__` en `roots`, así que Jest los aplica sin `jest.mock` y ningún test toca código nativo. Los tests que necesitan otros valores siguen usando `jest.mock` con factoría (tienen prioridad).
+- `jest.config.js` fija `testTimeout: 15000`: el primer render de una pantalla transforma muchos módulos y con la CPU cargada 5 s no bastan.
 - Ningún test toca la base de datos real del dispositivo ni la red.
 
 ### Cobertura de tests de Rutinas (Fase 3)
@@ -493,3 +495,4 @@ Todo con Config Plugins en `app.config.ts` (CNG; `ios/`/`android/` no se version
 - Store (mobile-dev): `createHealthStore({ db, service: fakeService, storage: createMemoryStorage(), now })` con un `HealthService` falso (`jest.fn`): permisos, `syncSession` (éxito marca, fallo no marca y rellena `error`, sin permiso no exporta, doble llamada concurrente exporta una sola vez), `syncAllPending` secuencial y reentrada, `connectHealth` con backfill, persistencia de `autoSyncEnabled`/`lastSyncAt`, `startHealthAutoSync` con `emitWorkoutSaved`.
 - `useWorkoutStore`: `finishSession` llama a `onSessionSaved` con el id solo al guardar con éxito, y un `onSessionSaved` que lanza no cambia el resultado.
 - Pantallas: Perfil y detalle con `setHealthServiceForTesting(fake)`.
+- Cobertura añadida (Fase 4, QA): `unsupported.test.ts` y `contract.test.ts` (con la librería nativa fallando, ambas implementaciones nunca lanzan), `nativeMocks.test.ts` (verifica los mocks de `__mocks__/`), `useHealthStore.test.ts` (estado, conexión, toggle, `syncSession`/`syncAllPending` incluido dedupe y reentrada, persistencia y `startHealthAutoSync`), `workoutHealthIntegration.test.ts` (`finishSession` → `onSessionSaved`, listener roto y Salud no disponible), `profile-screen.test.tsx` y `workout-detail-sync.test.tsx`.
