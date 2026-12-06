@@ -8,7 +8,9 @@ import { count } from 'drizzle-orm';
 
 import { db as appDb, type AppDatabase } from '@/db/client';
 import { createExercise, type CreateExerciseInput } from '@/db/repositories/exerciseRepository';
-import { exercises } from '@/db/schema';
+import { createRoutine } from '@/db/repositories/routineRepository';
+import { exercises, routines } from '@/db/schema';
+import type { SeedRoutine } from '@/types/routine';
 
 const youtubeSearch = (query: string) =>
   `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
@@ -169,5 +171,125 @@ export function seedIfEmpty(db: AppDatabase = appDb): number {
       createExercise(exercise, tx);
     }
     return SEED_EXERCISES.length;
+  });
+}
+
+/**
+ * Rutinas de ejemplo de la entrenadora. Los ejercicios se referencian por nombre exacto
+ * (ver `SEED_EXERCISES`); los que falten en la biblioteca se omiten.
+ */
+export const SEED_ROUTINES: readonly SeedRoutine[] = [
+  {
+    name: 'Tren Superior — Entrenadora',
+    description: 'Empuje y tirón del tren superior con trabajo de brazos. Ideal para dos sesiones semanales.',
+    exercises: [
+      {
+        exerciseName: 'Press banca',
+        targetSets: 4,
+        targetReps: '8-10',
+        restSeconds: 120,
+        notes: 'Series de calentamiento antes de la primera serie de trabajo.',
+      },
+      {
+        exerciseName: 'Remo con mancuerna a una mano',
+        targetSets: 3,
+        targetReps: '10-12',
+        restSeconds: 90,
+        notes: 'Pausa de un segundo con el codo pegado al cuerpo.',
+      },
+      {
+        exerciseName: 'Press militar con mancuernas',
+        targetSets: 3,
+        targetReps: '8-10',
+        restSeconds: 90,
+        notes: null,
+      },
+      {
+        exerciseName: 'Dominadas',
+        targetSets: 3,
+        targetReps: '5-8',
+        restSeconds: 150,
+        notes: 'Si no llegas a 5 limpias, usa goma elástica.',
+      },
+      {
+        exerciseName: 'Curl de bíceps en polea',
+        targetSets: 3,
+        targetReps: '12-15',
+        restSeconds: 60,
+        notes: null,
+      },
+    ],
+  },
+  {
+    name: 'Tren Inferior — Entrenadora',
+    description: 'Fuerza en sentadilla y bisagra de cadera, con glúteos y core. Prioriza la técnica sobre la carga.',
+    exercises: [
+      {
+        exerciseName: 'Sentadilla trasera con barra',
+        targetSets: 4,
+        targetReps: '6-8',
+        restSeconds: 180,
+        notes: 'Sube de peso solo si la última serie sale con la técnica de siempre.',
+      },
+      {
+        exerciseName: 'Peso muerto rumano',
+        targetSets: 3,
+        targetReps: '8-10',
+        restSeconds: 120,
+        notes: 'Espalda neutra en todo el recorrido.',
+      },
+      {
+        exerciseName: 'Hip thrust',
+        targetSets: 3,
+        targetReps: '10-12',
+        restSeconds: 90,
+        notes: 'Pausa de un segundo arriba con los glúteos contraídos.',
+      },
+      {
+        exerciseName: 'Plancha frontal',
+        targetSets: 3,
+        targetReps: '30',
+        restSeconds: 60,
+        notes: 'Mantén 30 segundos por serie (reps = segundos).',
+      },
+    ],
+  },
+];
+
+/**
+ * Inserta `SEED_ROUTINES` (con `isFromCoach = true`) en una sola transacción si la tabla
+ * `routines` está vacía. Omite ejercicios que no existan por nombre y rutinas sin ejercicios.
+ *
+ * Pura respecto a la app: no lee ni escribe el kv-store. El control de "una sola vez"
+ * (para no re-sembrar tras borrar todas las rutinas) lo hace el llamador (`_layout.tsx`).
+ * `createRoutine` abre su propia transacción: dentro de la nuestra se resuelve como savepoint.
+ *
+ * @returns número de rutinas insertadas.
+ */
+export function seedRoutinesIfEmpty(db: AppDatabase = appDb): number {
+  return db.transaction((tx) => {
+    const [row] = tx.select({ n: count() }).from(routines).all();
+    if (row && row.n > 0) return 0;
+
+    const idByName = new Map<string, string>();
+    for (const e of tx.select({ id: exercises.id, name: exercises.name }).from(exercises).all()) {
+      if (!idByName.has(e.name)) idByName.set(e.name, e.id);
+    }
+
+    let created = 0;
+    for (const routine of SEED_ROUTINES) {
+      const items = routine.exercises.flatMap(({ exerciseName, ...rest }) => {
+        const exerciseId = idByName.get(exerciseName);
+        return exerciseId ? [{ exerciseId, ...rest }] : [];
+      });
+      if (items.length === 0) continue;
+
+      createRoutine(
+        { name: routine.name, description: routine.description, isFromCoach: true, exercises: items },
+        tx,
+      );
+      created += 1;
+    }
+    return created;
   });
 }

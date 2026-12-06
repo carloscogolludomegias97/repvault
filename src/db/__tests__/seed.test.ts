@@ -1,7 +1,10 @@
 /** @jest-environment node */
-import { exercises, MUSCLE_GROUPS } from '../schema';
-import { SEED_EXERCISES, seedIfEmpty } from '../seed';
+import { createRoutine, getAllRoutines, getRoutineById } from '../repositories/routineRepository';
+import { exercises, MUSCLE_GROUPS, routines } from '../schema';
+import { SEED_EXERCISES, SEED_ROUTINES, seedIfEmpty, seedRoutinesIfEmpty } from '../seed';
 import { createTestDb, type TestDb } from '../testing/createTestDb';
+import { parseTargetReps, normalizeTargetReps } from '@/utils/routine';
+import { ROUTINE_LIMITS } from '@/types/routine';
 
 describe('seedIfEmpty', () => {
   let testDb: TestDb;
@@ -78,3 +81,150 @@ describe('seedIfEmpty', () => {
     expect(testDb.db.select().from(exercises).all()).toHaveLength(1);
   });
 });
+
+describe('seedRoutinesIfEmpty', () => {
+  let testDb: TestDb;
+  const db = () => testDb.db;
+  const count = (table: 'routines' | 'routine_exercises') =>
+    (testDb.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+  beforeEach(() => {
+    testDb = createTestDb();
+    seedIfEmpty(db());
+  });
+
+  afterEach(() => {
+    testDb.close();
+  });
+
+  const byName = (name: string) => db().select().from(routines).all().find((r) => r.name === name);
+
+  it('crea las dos rutinas de la entrenadora', () => {
+    expect(seedRoutinesIfEmpty(db())).toBe(SEED_ROUTINES.length);
+    expect(SEED_ROUTINES).toHaveLength(2);
+
+    const rows = db().select().from(routines).all();
+    expect(rows.map((r) => r.name).sort()).toEqual(
+      ['Tren Inferior — Entrenadora', 'Tren Superior — Entrenadora'].sort(),
+    );
+    expect(rows.every((r) => r.isFromCoach)).toBe(true);
+    expect(rows.every((r) => (r.description ?? '').length > 0)).toBe(true);
+  });
+
+  it('resuelve los ejercicios por nombre, en el orden definido', () => {
+    seedRoutinesIfEmpty(db());
+
+    const upper = byName('Tren Superior — Entrenadora');
+    const detail = upper && getRoutineById(upper.id, db());
+    expect(detail?.exercises.map((e) => e.exercise.name)).toEqual([
+      'Press banca',
+      'Remo con mancuerna a una mano',
+      'Press militar con mancuernas',
+      'Dominadas',
+      'Curl de bíceps en polea',
+    ]);
+    expect(detail?.exercises.map((e) => e.orderIndex)).toEqual([0, 1, 2, 3, 4]);
+
+    const lower = byName('Tren Inferior — Entrenadora');
+    expect(lower && getRoutineById(lower.id, db())?.exercises.map((e) => e.exercise.name)).toEqual([
+      'Sentadilla trasera con barra',
+      'Peso muerto rumano',
+      'Hip thrust',
+      'Plancha frontal',
+    ]);
+  });
+
+  it('aplica series, repeticiones y descansos de la definición (valores válidos)', () => {
+    seedRoutinesIfEmpty(db());
+
+    for (const seed of SEED_ROUTINES) {
+      const row = byName(seed.name);
+      const detail = row && getRoutineById(row.id, db());
+      expect(detail?.exercises).toHaveLength(seed.exercises.length);
+
+      seed.exercises.forEach((expected, i) => {
+        const actual = detail?.exercises[i];
+        expect(actual).toMatchObject({
+          targetSets: expected.targetSets,
+          targetReps: expected.targetReps,
+          restSeconds: expected.restSeconds,
+        });
+        expect(normalizeTargetReps(expected.targetReps)).toBe(expected.targetReps);
+        expect(parseTargetReps(expected.targetReps)).not.toBeNull();
+        expect(expected.targetSets).toBeGreaterThanOrEqual(ROUTINE_LIMITS.minSets);
+        expect(expected.targetSets).toBeLessThanOrEqual(ROUTINE_LIMITS.maxSets);
+        expect(expected.restSeconds).toBeGreaterThanOrEqual(60);
+        expect(expected.restSeconds).toBeLessThanOrEqual(180);
+      });
+    }
+  });
+
+  it('todos los nombres de ejercicio de las rutinas existen en SEED_EXERCISES', () => {
+    const names = new Set(SEED_EXERCISES.map((e) => e.name));
+    for (const seed of SEED_ROUTINES) {
+      for (const e of seed.exercises) expect(names.has(e.exerciseName)).toBe(true);
+    }
+  });
+
+  it('es idempotente: una segunda llamada no crea nada', () => {
+    const first = seedRoutinesIfEmpty(db());
+    const second = seedRoutinesIfEmpty(db());
+
+    expect(first).toBe(2);
+    expect(second).toBe(0);
+    expect(count('routines')).toBe(2);
+    expect(count('routine_exercises')).toBe(9);
+  });
+
+  it('no inserta nada si ya existe alguna rutina (aunque sea del usuario)', () => {
+    createRoutine(
+      {
+        name: 'Mi rutina',
+        exercises: [
+          {
+            exerciseId: db().select().from(exercises).all()[0]!.id,
+            targetSets: 3,
+            targetReps: '10',
+            restSeconds: 90,
+          },
+        ],
+      },
+      db(),
+    );
+
+    expect(seedRoutinesIfEmpty(db())).toBe(0);
+    expect(count('routines')).toBe(1);
+    expect(getAllRoutines({}, db()).map((r) => r.name)).toEqual(['Mi rutina']);
+  });
+
+  it('omite los ejercicios que no existen y conserva el resto de la rutina', () => {
+    testDb.sqlite.prepare("DELETE FROM exercises WHERE name = 'Hip thrust'").run();
+
+    expect(seedRoutinesIfEmpty(db())).toBe(2);
+
+    const lower = byName('Tren Inferior — Entrenadora');
+    const names = lower && getRoutineById(lower.id, db())?.exercises.map((e) => e.exercise.name);
+    expect(names).toEqual(['Sentadilla trasera con barra', 'Peso muerto rumano', 'Plancha frontal']);
+    expect(count('routine_exercises')).toBe(8);
+  });
+
+  it('no crea una rutina si ninguno de sus ejercicios existe', () => {
+    for (const name of ['Sentadilla trasera con barra', 'Peso muerto rumano', 'Hip thrust', 'Plancha frontal']) {
+      testDb.sqlite.prepare('DELETE FROM exercises WHERE name = ?').run(name);
+    }
+
+    expect(seedRoutinesIfEmpty(db())).toBe(1);
+    expect(byName('Tren Superior — Entrenadora')).toBeDefined();
+    expect(byName('Tren Inferior — Entrenadora')).toBeUndefined();
+  });
+
+  it('sin ejercicios en la biblioteca no crea rutinas', () => {
+    testDb.sqlite.prepare('DELETE FROM exercises').run();
+
+    expect(seedRoutinesIfEmpty(db())).toBe(0);
+    expect(count('routines')).toBe(0);
+    expect(count('routine_exercises')).toBe(0);
+    expect(testDb.sqlite.prepare('SELECT COUNT(*) AS n FROM routine_exercises').get()).toEqual({ n: 0 });
+  });
+});
+
