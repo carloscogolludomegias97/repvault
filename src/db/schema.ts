@@ -112,6 +112,8 @@ export const workoutSessions = sqliteTable(
   },
   (table) => [
     index('workout_sessions_started_at_idx').on(table.startedAt),
+    // "Último rendimiento": recorre las sesiones terminadas de más reciente a más antigua.
+    index('workout_sessions_ended_at_idx').on(table.endedAt),
     index('workout_sessions_routine_idx').on(table.routineId),
   ],
 );
@@ -129,6 +131,10 @@ export const workoutSets = sqliteTable(
     exerciseId: text('exercise_id')
       .notNull()
       .references(() => exercises.id, { onDelete: 'restrict' }),
+    // Posición (0..n) del ejercicio dentro de la sesión, en el orden en que se realizó.
+    // El detalle ordena por (exercise_order, set_number).
+    exerciseOrder: integer('exercise_order').notNull().default(0),
+    // 1..n por ejercicio dentro de la sesión (renumerado al guardar).
     setNumber: integer('set_number').notNull(),
     weightKg: real('weight_kg').notNull().default(0),
     reps: integer('reps').notNull().default(0),
@@ -136,8 +142,9 @@ export const workoutSets = sqliteTable(
     completed: integer('completed', { mode: 'boolean' }).notNull().default(false),
   },
   (table) => [
-    index('workout_sets_session_idx').on(table.sessionId, table.exerciseId, table.setNumber),
-    index('workout_sets_exercise_idx').on(table.exerciseId),
+    index('workout_sets_session_idx').on(table.sessionId, table.exerciseOrder, table.setNumber),
+    // Cubre "último rendimiento": exercise_id -> session_id sin tocar la tabla.
+    index('workout_sets_exercise_session_idx').on(table.exerciseId, table.sessionId),
   ],
 );
 

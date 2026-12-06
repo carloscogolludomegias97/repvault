@@ -21,3 +21,29 @@ jest.mock('expo-sqlite', () => {
     addDatabaseChangeListener: () => ({ remove: () => {} }),
   };
 });
+
+// kv-store de expo-sqlite (persistencia de la sesión activa del Workout Player):
+// en Jest se sustituye por un Map en memoria (uno por fichero de test). Los tests de
+// store deben inyectar su propio `createMemoryStorage()` (src/store/persistStorage.ts).
+jest.mock('expo-sqlite/kv-store', () => {
+  const data = new Map();
+  const storage = {
+    getItemSync: (key) => (data.has(key) ? data.get(key) : null),
+    setItemSync: (key, value) => {
+      data.set(key, typeof value === 'function' ? value(data.get(key) ?? null) : value);
+    },
+    removeItemSync: (key) => data.delete(key),
+    clearSync: () => {
+      data.clear();
+      return true;
+    },
+    getItem: async (key) => (data.has(key) ? data.get(key) : null),
+    setItem: async (key, value) => {
+      data.set(key, value);
+    },
+    removeItem: async (key) => {
+      data.delete(key);
+    },
+  };
+  return { __esModule: true, default: storage, AsyncStorage: storage, Storage: storage };
+});

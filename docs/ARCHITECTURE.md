@@ -50,7 +50,7 @@ Alias de imports: `@/*` → `./src/*` (en `tsconfig.json` y en `jest.config.js`)
 ## 4. Estrategia offline-first
 1. **SQLite local es la fuente de verdad.** Toda lectura y escritura pasa por `src/db/repositories/`; la app funciona completa sin red.
 2. **Migraciones versionadas.** `drizzle-kit generate` produce SQL en `drizzle/`, que se empaqueta con la app y se aplica al arrancar.
-3. **Zustand solo guarda estado efímero** (UI, sesión de entrenamiento en curso). Lo que deba sobrevivir a un cierre de la app se persiste en SQLite.
+3. **Zustand solo guarda estado efímero** (UI, sesión de entrenamiento en curso). Lo que deba sobrevivir a un cierre de la app se persiste en SQLite: los datos de dominio en `repvault.db` (Drizzle) y la sesión activa, que aún no es un registro definitivo, en el kv-store de expo-sqlite (§10.3).
 4. **Sincronización con salud unidireccional y diferida.** Al completar una sesión se guarda en local primero; después `src/services/health/` intenta exportarla a HealthKit / Health Connect. Un fallo o un permiso denegado nunca bloquea ni borra el registro local; se marca como pendiente de sincronizar y se reintenta.
 
 ## 5. Modelo de datos
@@ -106,6 +106,7 @@ erDiagram
         text id PK
         text session_id FK "CASCADE"
         text exercise_id FK "RESTRICT"
+        integer exercise_order "default 0, orden del ejercicio en la sesión"
         integer set_number
         real weight_kg "default 0"
         integer reps "default 0"
@@ -125,7 +126,7 @@ erDiagram
   - `workout_sets.session_id` → `CASCADE`: una serie no existe sin su sesión.
   - `workout_sets.exercise_id` → `RESTRICT`: el historial es el dato más valioso de la app y no debe perderse en silencio al borrar un ejercicio de la biblioteca. La capa de repositorio/UI debe comprobar si hay series y avisar (o archivar en lugar de borrar).
 - **`PRAGMA foreign_keys = ON`** se activa al abrir cada conexión (SQLite lo trae desactivado por defecto).
-- **Índices:** `routine_exercises(routine_id, order_index)`, `routine_exercises(exercise_id)`, `workout_sessions(started_at)`, `workout_sessions(routine_id)`, `workout_sets(session_id, exercise_id, set_number)`, `workout_sets(exercise_id)`, `exercises(muscle_group)`.
+- **Índices:** `routine_exercises(routine_id, order_index)`, `routine_exercises(exercise_id)`, `workout_sessions(started_at)`, `workout_sessions(ended_at)`, `workout_sessions(routine_id)`, `workout_sets(session_id, exercise_order, set_number)`, `workout_sets(exercise_id, session_id)`, `exercises(muscle_group)`. (Migración `0001_workout_player`: añade `exercise_order` y rehace los índices de `workout_sets` para el Workout Player; ver §10.)
 - **Migraciones al arrancar.** `npm run db:generate` produce `drizzle/*.sql` + `drizzle/migrations.js`; el layout raíz (`src/app/_layout.tsx`) ejecuta `useDatabaseMigrations()` antes de ocultar el splash y muestra un texto de error si fallan. Nunca editar a mano una migración ya publicada; cambiar el esquema y generar una nueva.
 - **Inyección de la base de datos.** `AppDatabase = BaseSQLiteDatabase<'sync', unknown, typeof schema>` acepta tanto el `db` de expo-sqlite como uno de better-sqlite3. Los repositorios reciben `db: AppDatabase = db` como parámetro; los tests inyectan `createTestDb().db` (SQLite en memoria con las mismas migraciones). En Jest, `jest.setup.js` sustituye `expo-sqlite` por un stub que lanza un error claro si se usa sin inyectar.
 
@@ -160,3 +161,93 @@ Notas:
 - Los tests de pantalla no van dentro de `src/app/` porque Expo Router trata cada fichero de esa carpeta como una ruta.
 - `jest.setup.js` sustituye `expo-sqlite` por un stub que falla si se usa sin inyectar la base de datos.
 - Ningún test toca la base de datos real del dispositivo ni la red.
+
+## 10. Workout Player (Fase 2)
+
+Contratos en `src/types/workout.ts`; utilidades puras en `src/utils/time.ts` y `src/utils/workout.ts`; almacenamiento de persistencia en `src/store/persistStorage.ts`. Implementación: `src/db/repositories/workoutRepository.ts` y `src/store/useWorkoutStore.ts`.
+
+### 10.1 Flujo
+
+```mermaid
+sequenceDiagram
+    actor U as Entrenadora
+    participant UI as Pantallas (player)
+    participant S as useWorkoutStore
+    participant KV as kv-store (ExpoSQLiteStorage)
+    participant R as workoutRepository
+    participant DB as repvault.db
+
+    U->>UI: Empezar entrenamiento
+    UI->>S: startSession(name?)
+    S-->>KV: persist (activeSession)
+    U->>UI: Añadir ejercicio
+    UI->>S: addExerciseToSession(exercise)
+    S->>R: getLastPerformance(exerciseId)
+    R->>DB: SELECT (índices exercise_id / ended_at)
+    S-->>KV: persist
+    loop Cada serie
+        U->>UI: peso / reps
+        UI->>S: updateSet(...)
+        U->>UI: ✓ serie
+        UI->>S: toggleSetCompleted(...)
+        S->>S: startRestTimer(restDurationSeconds)
+        S-->>KV: persist (restEndsAt)
+    end
+    alt Terminar
+        UI->>S: finishSession(notes?)
+        S->>R: saveWorkoutSession(input)
+        R->>DB: BEGIN; INSERT sesión; INSERT series; COMMIT
+        S-->>KV: activeSession = null
+    else Descartar
+        UI->>S: discardSession()
+        S-->>KV: activeSession = null
+    end
+```
+
+### 10.2 Sesión activa en memoria
+- `ActiveSession { id, name, routineId, startedAt (epoch ms), exercises: ActiveExercise[] }`. Cada `ActiveExercise` guarda una copia (`name`, `muscleGroup`, `coachNotes`) para que el player no consulte la BD en cada render.
+- `ActiveSet` admite `null` en `weightKg`/`reps`/`rpe` (campo vacío). Al completar una serie se exige `reps >= 1` y `weightKg null → 0` (peso corporal).
+- No se permiten ejercicios duplicados en la misma sesión (la clave es `exerciseId`).
+- `addSet` copia peso/reps de la última serie de ese ejercicio en la sesión.
+- El orden de `exercises` es el orden de ejecución y se guarda en `workout_sets.exercise_order`.
+
+### 10.3 Persistencia de la sesión activa
+**Decisión:** `zustand/middleware` `persist` + `createJSONStorage(() => sqliteKvStorage)`, donde `sqliteKvStorage` (`src/store/persistStorage.ts`) adapta el kv-store que ya incluye `expo-sqlite` (`import Storage from 'expo-sqlite/kv-store'`). Sin dependencias nuevas.
+- Se usan los métodos **síncronos** (`getItemSync`/`setItemSync`/`removeItemSync`): la rehidratación ocurre al crear el store, antes del primer render, así que al reabrir la app tras un cierre forzoso la sesión aparece sin parpadeo ni estado "cargando".
+- Vive en un fichero SQLite propio (`ExpoSQLiteStorage`), separado de `repvault.db`: la sesión en curso no contamina el historial ni las migraciones de Drizzle.
+- `partialize` persiste solo `PersistedWorkoutState` (`activeSession`, `previousPerformance`, `restDurationSeconds`, `restTimerSeconds`, `restEndsAt`, `isRestTimerRunning`); nunca `error` ni `isSaving`. Clave `repvault-active-workout`, `version: 1` (subir y añadir `migrate` si cambia la forma).
+- Todo lo persistido es JSON puro: fechas como epoch ms (de ahí `LastPerformance.performedAt: number`).
+- Como el temporizador no hace "tick" dentro del store, solo se escribe en disco ante acciones de usuario (unos pocos KB).
+- **Alternativa descartada:** escribir la sesión en `workout_sessions` con `ended_at = NULL` y actualizar en cada serie. Más escrituras, mezcla sesiones a medias con el historial y obliga a filtrar `ended_at IS NOT NULL` en todas partes. Se mantiene el filtro igualmente como defensa.
+
+### 10.4 Guardado al terminar (transacción)
+- `toSaveWorkoutSessionInput(session, Date.now(), notes)` (`src/utils/workout.ts`) filtra **solo series completadas** con `reps >= 1`, las **renumera** 1..n por ejercicio y asigna `exerciseOrder` 0..n contando solo ejercicios con series guardadas. Las series no completadas no se guardan: el historial solo contiene trabajo realizado (`completed` queda siempre `true`; la columna se mantiene por compatibilidad y para filtros defensivos).
+- `saveWorkoutSession(input, db)` hace `db.transaction(tx => …)` síncrono: inserta la sesión (`duration_seconds = round((endedAt − startedAt)/1000)`) y todas sus series; si algo falla no queda nada a medias.
+- **Idempotente por id:** la PK de la sesión es el `id` de cliente de `ActiveSession`. Si ya existe (p. ej. la app murió entre el COMMIT y la limpieza del kv-store) no se inserta de nuevo y se devuelve la existente; el store entonces limpia la sesión activa.
+- Sin series completadas → `finishSession` devuelve `undefined`, rellena `error` y conserva la sesión (la UI ofrece descartar).
+
+### 10.5 Último rendimiento ("Anterior: 40 kg × 10")
+Dos consultas pequeñas:
+1. Sesión: `SELECT s.id, s.ended_at FROM workout_sets w JOIN workout_sessions s ON s.id = w.session_id WHERE w.exercise_id = ? AND w.completed = 1 AND s.ended_at IS NOT NULL ORDER BY s.ended_at DESC LIMIT 1` → plan: `workout_sets_exercise_session_idx (exercise_id=?)` + PK de sesiones; el coste crece con las series de ese ejercicio, no con el historial total.
+2. Series: `WHERE session_id = ? AND exercise_id = ? AND completed = 1 ORDER BY set_number` → `workout_sets_exercise_session_idx (exercise_id=?, session_id=?)`.
+
+La sesión activa nunca está en `repvault.db`, así que no hace falta excluirla. El store cachea el resultado en `previousPerformance[exerciseId]` al añadir el ejercicio.
+
+### 10.6 Historial y detalle
+- `getWorkoutHistory({ limit?, offset? })`: `workout_sessions LEFT JOIN workout_sets (completed = 1) WHERE ended_at IS NOT NULL GROUP BY s.id ORDER BY started_at DESC` con `count(DISTINCT exercise_id)`, `count(w.id)` y `coalesce(sum(weight_kg * reps), 0)`. Usa `workout_sets_session_idx` por sesión.
+- `getWorkoutSessionDetail(id)`: sesión + series `ORDER BY exercise_order, set_number` (índice `workout_sets_session_idx` sin ordenación extra) + nombres de ejercicios; se agrupan en memoria y se calcula `totalVolumeKg`.
+
+### 10.7 Temporizadores
+- **Instantes absolutos, nunca contadores.** Cronómetro de sesión = `computeElapsedSeconds(activeSession.startedAt, Date.now())`; descanso = `computeRemainingSeconds(restEndsAt, Date.now())` (`src/utils/time.ts`). Un `setInterval` de JS se congela en segundo plano; un instante absoluto no, y además sobrevive a un cierre de la app vía kv-store.
+- Estado del descanso en el store:
+  - `restDurationSeconds` (90 por defecto, preferencia): duración usada al completar una serie.
+  - `restTimerSeconds`: duración **total** del descanso en curso (incluidos los `addRestTime`), para la barra de progreso. 0 si no hay descanso.
+  - `restEndsAt`: epoch ms de fin, o `null`.
+  - `isRestTimerRunning`: `restEndsAt !== null`.
+- Acciones: `startRestTimer(seconds = restDurationSeconds)`, `addRestTime(delta)` (mueve `restEndsAt` y `restTimerSeconds`; si queda ≤ 0, detiene), `stopRestTimer()`.
+- El valor visible lo calcula la UI con un `setInterval` local (p. ej. 250–500 ms) que solo fuerza re-render; cuando el restante llega a 0 la UI llama a `stopRestTimer()` (y en el futuro, vibración/notificación local). El store no hace tick.
+- Formato: `formatDuration(s)` → `mm:ss` o `h:mm:ss`.
+
+### 10.8 Testing del Workout Player
+- Store: `createWorkoutStore({ db: createTestDb().db, storage: createMemoryStorage(), now: () => t })`. `now` inyectable para probar temporizadores sin fake timers; `storage` en memoria para comprobar qué se persiste y simular un "reinicio" creando un segundo store con el mismo storage.
+- `jest.setup.js` sustituye `expo-sqlite/kv-store` por un `Map` en memoria (uno por fichero de test), así el store por defecto (`useWorkoutStore`) también funciona en tests de pantalla.
