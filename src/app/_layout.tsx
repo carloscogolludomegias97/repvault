@@ -9,6 +9,7 @@ import '../global.css';
 import { useColorScheme } from '@/components/useColorScheme';
 import { useDatabaseMigrations } from '@/db/client';
 import { seedIfEmpty, seedRoutinesIfEmpty } from '@/db/seed';
+import { startHealthAutoSync } from '@/store/useHealthStore';
 import { sqliteKvStorage } from '@/store/persistStorage';
 
 export {
@@ -69,6 +70,12 @@ export default function RootLayout() {
       SplashScreen.hideAsync();
     }
   }, [ready, migrationError]);
+
+  // Sincronización con Salud (ver docs/ARCHITECTURE.md §12.5): solo con la BD lista.
+  useEffect(() => {
+    if (!ready) return;
+    return startHealthAutoSync();
+  }, [ready]);
 
   if (migrationError) {
     return (

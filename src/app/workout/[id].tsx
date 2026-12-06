@@ -1,8 +1,9 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 
 import { EmptyState } from '@/components/EmptyState';
+import { HealthSyncRow } from '@/components/health/HealthSyncRow';
 import { getMuscleGroupLabel } from '@/constants/muscleGroups';
 import { deleteWorkoutSession, getWorkoutSessionDetail } from '@/db/repositories/workoutRepository';
 import { formatNumberInput, formatSessionDate, formatVolumeKg } from '@/utils/format';
@@ -11,7 +12,10 @@ import { formatDuration } from '@/utils/time';
 export default function WorkoutDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const detail = useMemo(() => (id ? getWorkoutSessionDetail(id) : undefined), [id]);
+  const [version, setVersion] = useState(0);
+  // `version` fuerza releer la sesión tras sincronizar con Salud.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const detail = useMemo(() => (id ? getWorkoutSessionDetail(id) : undefined), [id, version]);
 
   if (!detail) {
     return (
@@ -62,6 +66,11 @@ export default function WorkoutDetailScreen() {
           </Text>
         </View>
       </View>
+      <HealthSyncRow
+        sessionId={session.id}
+        synced={session.syncedToHealth}
+        onSynced={() => setVersion((v) => v + 1)}
+      />
       {session.notes ? (
         <View className="mt-4 rounded-xl bg-white p-4 dark:bg-gray-900">
           <Text className="mb-1 text-xs font-bold uppercase text-gray-600 dark:text-gray-400">Notas</Text>
