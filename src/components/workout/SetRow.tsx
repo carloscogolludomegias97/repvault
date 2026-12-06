@@ -14,6 +14,8 @@ interface SetRowProps {
   index: number;
   set: ActiveSet;
   previous: LastPerformanceSet | undefined;
+  /** Meta de repeticiones de la rutina ('10-12'); se muestra como placeholder. */
+  targetReps?: string;
   onUpdate: (exerciseId: string, index: number, patch: ActiveSetPatch) => void;
   /** Devuelve el nuevo valor de `completed` (false si faltan repeticiones). */
   onToggle: (exerciseId: string, index: number) => boolean;
@@ -23,7 +25,7 @@ interface SetRowProps {
 const inputClass =
   'min-h-14 w-20 rounded-xl border border-gray-300 bg-white px-2 text-center text-xl font-bold text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
 
-function SetRowComponent({ exerciseId, index, set, previous, onUpdate, onToggle, onRemove }: SetRowProps) {
+function SetRowComponent({ exerciseId, index, set, previous, targetReps, onUpdate, onToggle, onRemove }: SetRowProps) {
   const [weightText, setWeightText] = useState(() => formatNumberInput(set.weightKg));
   const [repsText, setRepsText] = useState(() => (set.reps === null ? '' : String(set.reps)));
   const [missingReps, setMissingReps] = useState(false);
@@ -92,7 +94,7 @@ function SetRowComponent({ exerciseId, index, set, previous, onUpdate, onToggle,
           }}
           keyboardType="number-pad"
           selectTextOnFocus
-          placeholder="reps"
+          placeholder={targetReps ?? 'reps'}
           placeholderTextColor="#9ca3af"
           className={`${inputClass} mr-2`}
         />

@@ -42,3 +42,14 @@ export function formatSessionDate(date: Date): string {
     year: 'numeric',
   });
 }
+
+/** Descanso legible: 0 -> "Sin descanso", 90 -> "90s". */
+export function formatRestSeconds(seconds: number): string {
+  return seconds <= 0 ? 'Sin descanso' : `${seconds}s`;
+}
+
+/** "3 × 10-12 · Descanso 90s" (o "3 × 10 · Sin descanso"). */
+export function formatRoutineTarget(sets: number, reps: string, restSeconds: number): string {
+  const rest = restSeconds <= 0 ? 'Sin descanso' : `Descanso ${restSeconds}s`;
+  return `${sets} × ${reps} · ${rest}`;
+}

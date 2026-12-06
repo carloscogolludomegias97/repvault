@@ -5,6 +5,7 @@ import { Alert, Pressable, Text } from 'react-native';
 import { EmptyState } from '@/components/EmptyState';
 import { ExerciseForm } from '@/components/exercises/ExerciseForm';
 import { getExerciseById } from '@/db/repositories/exerciseRepository';
+import { countRoutinesUsingExercise } from '@/db/repositories/routineRepository';
 import { useExerciseStore } from '@/store/useExerciseStore';
 import { useWorkoutStore } from '@/store/useWorkoutStore';
 
@@ -37,7 +38,17 @@ export default function ExerciseDetailScreen() {
       );
       return;
     }
-    Alert.alert('Eliminar ejercicio', `¿Seguro que quieres eliminar "${exercise.name}"?`, [
+    let routineCount = 0;
+    try {
+      routineCount = countRoutinesUsingExercise(exercise.id);
+    } catch {
+      // Si falla el recuento se pide la confirmación genérica.
+    }
+    const routineNote =
+      routineCount > 0
+        ? ` Se quitará de ${routineCount} ${routineCount === 1 ? 'rutina' : 'rutinas'}.`
+        : '';
+    Alert.alert('Eliminar ejercicio', `¿Seguro que quieres eliminar "${exercise.name}"?${routineNote}`, [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Eliminar',

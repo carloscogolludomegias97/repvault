@@ -93,6 +93,9 @@ function RootLayoutNav() {
           options={{ title: 'Entrenamiento', gestureEnabled: false }}
         />
         <Stack.Screen name="workout/[id]" options={{ title: 'Sesión' }} />
+        <Stack.Screen name="routine/new" options={{ title: 'Nueva rutina' }} />
+        <Stack.Screen name="routine/[id]" options={{ title: 'Rutina' }} />
+        <Stack.Screen name="routine/edit/[id]" options={{ title: 'Editar rutina' }} />
       </Stack>
     </ThemeProvider>
   );

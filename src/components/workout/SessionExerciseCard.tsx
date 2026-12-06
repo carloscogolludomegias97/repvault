@@ -3,6 +3,7 @@ import { Alert, Pressable, Text, View } from 'react-native';
 
 import { SetRow } from '@/components/workout/SetRow';
 import { getMuscleGroupLabel } from '@/constants/muscleGroups';
+import { formatRestSeconds } from '@/utils/format';
 import type { ActiveExercise, ActiveSetPatch, LastPerformance } from '@/types/workout';
 
 interface SessionExerciseCardProps {
@@ -27,6 +28,7 @@ function SessionExerciseCardComponent({
   const [notesOpen, setNotesOpen] = useState(false);
   const notes = exercise.coachNotes?.trim();
   const id = exercise.exerciseId;
+  const target = exercise.target;
 
   const confirmRemove = () => {
     Alert.alert('Quitar ejercicio', `¿Quitar "${exercise.name}" del entrenamiento? Se perderán sus series.`, [
@@ -53,6 +55,25 @@ function SessionExerciseCardComponent({
           <Text className="text-base font-semibold text-red-600 dark:text-red-400">Quitar</Text>
         </Pressable>
       </View>
+
+      {target ? (
+        <View className="mt-2">
+          <Text
+            testID={`exercise-target-${id}`}
+            className="text-sm font-semibold text-gray-600 dark:text-gray-400">
+            {`Meta: ${target.sets} × ${target.reps} reps · ${
+              target.restSeconds > 0 ? `Descanso ${formatRestSeconds(target.restSeconds)}` : formatRestSeconds(0)
+            }`}
+          </Text>
+          {target.notes ? (
+            <Text
+              testID={`exercise-target-notes-${id}`}
+              className="mt-1 text-sm text-gray-800 dark:text-gray-200">
+              {target.notes}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
 
       {notes ? (
         <View className="mt-3">
@@ -94,6 +115,7 @@ function SessionExerciseCardComponent({
           index={index}
           set={set}
           previous={previous?.sets[index]}
+          targetReps={target?.reps}
           onUpdate={onUpdateSet}
           onToggle={onToggleSet}
           onRemove={onRemoveSet}
