@@ -47,3 +47,12 @@ jest.mock('expo-sqlite/kv-store', () => {
   };
   return { __esModule: true, default: storage, AsyncStorage: storage, Storage: storage };
 });
+
+// Salud (Fase 4): jest-expo resuelve con `haste.defaultPlatform = 'ios'`, así que
+// `./platformService` apuntaría a `platformService.ios.ts` (HealthKit nativo). Se sustituye
+// globalmente por el servicio nulo. Los tests de store inyectan su propio `HealthService`
+// (`createHealthStore({ service })` o `setHealthServiceForTesting`).
+jest.mock('./src/services/health/platformService', () => {
+  const { unsupportedHealthService } = jest.requireActual('./src/services/health/unsupported');
+  return { __esModule: true, platformHealthService: unsupportedHealthService };
+});

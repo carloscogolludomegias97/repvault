@@ -194,6 +194,12 @@ export interface WorkoutStoreOptions {
   storage?: StateStorage;
   /** Reloj (epoch ms); por defecto `Date.now`. */
   now?: () => number;
+  /**
+   * Fase 4: se llama (síncrono, dentro de try/catch) tras guardar con éxito en `finishSession`,
+   * con el id guardado. Por defecto `emitWorkoutSaved` (`src/store/workoutEvents.ts`), que dispara
+   * la sincronización con Salud sin que este store importe `useHealthStore`.
+   */
+  onSessionSaved?: (sessionId: string) => void;
 }
 
 /** Subconjunto del estado que se persiste en el kv-store (ver `partialize`). */
