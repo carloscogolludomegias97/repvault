@@ -20,6 +20,8 @@ RepVault es una app móvil nativa (iOS y Android) **offline-first** para que una
 - `babel-plugin-inline-import` (dev): permite importar los ficheros `.sql` de migraciones que genera `drizzle-kit` para que se apliquen en el dispositivo con `useMigrations` de `drizzle-orm/expo-sqlite/migrator`.
 - `better-sqlite3` + `@types/better-sqlite3` (dev): `expo-sqlite` es un módulo nativo y no se ejecuta en Jest/Node. better-sqlite3 es SQLite real y síncrono (mismo modelo que `expo-sqlite` en modo sync), con driver oficial de Drizzle, así que los tests de repositorios ejecutan las mismas migraciones y el mismo SQL que la app. Solo se usa en `src/db/testing/` y nunca entra en el bundle.
 
+- `expo-dev-client`: menú de desarrollo y lanzador para los Development Builds (`npm run ios` / `npm run android` ejecutan `expo run:*`). Sustituye a Expo Go, que no puede cargar HealthKit ni Health Connect.
+
 Política: no se añade ninguna librería sin justificarla en este documento.
 
 ## 3. Estructura de carpetas
