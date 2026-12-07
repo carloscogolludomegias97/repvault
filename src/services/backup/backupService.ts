@@ -513,6 +513,12 @@ export function applyBackup(backup: BackupFile, db: AppDatabase = appDb): Backup
           })
           .run();
       }
+      // La composición de una rutina del archivo se reemplaza entera: `updateRoutine` regenera los
+      // ids de `routine_exercises` en cada edición, así que un upsert por id dejaría las filas locales
+      // y las del archivo a la vez (ejercicios duplicados en la rutina). Ver ARCHITECTURE.md §14.2.
+      for (const part of chunks(d.routines.map((r) => r.id))) {
+        tx.delete(routineExercises).where(inArray(routineExercises.routineId, part)).run();
+      }
       for (const part of chunks(d.routineExercises)) {
         tx.insert(routineExercises)
           .values(part)
@@ -676,13 +682,3 @@ export function importBackup(backup: BackupFile, db: AppDatabase = appDb): Impor
     return { status: 'error', error: messageOf(e, 'No se pudo importar la copia.') };
   }
 }
-
-/** Atajo: elegir + validar + aplicar sin confirmación intermedia. Nunca lanza. */
-export async function importBackupFromJson(
-  db: AppDatabase = appDb,
-): Promise<{ status: 'canceled' } | ImportBackupResult> {
-  const picked = await pickBackupFile(db);
-  if (picked.status !== 'picked') return picked;
-  return importBackup(picked.backup, db);
-}
-

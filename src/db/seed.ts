@@ -261,7 +261,7 @@ export const SEED_ROUTINES: readonly SeedRoutine[] = [
  * `routines` está vacía. Omite ejercicios que no existan por nombre y rutinas sin ejercicios.
  *
  * Pura respecto a la app: no lee ni escribe el kv-store. El control de "una sola vez"
- * (para no re-sembrar tras borrar todas las rutinas) lo hace el llamador (`_layout.tsx`).
+ * (para no re-sembrar tras borrar todas las rutinas) lo hace `runInitialSeed`.
  * `createRoutine` abre su propia transacción: dentro de la nuestra se resuelve como savepoint.
  *
  * @returns número de rutinas insertadas.
@@ -292,4 +292,32 @@ export function seedRoutinesIfEmpty(db: AppDatabase = appDb): number {
     }
     return created;
   });
+}
+
+/** Marcas de "ya sembrado" en el kv-store (una por instalación). */
+export const SEED_EXERCISES_FLAG_KEY = 'repvault-seed-exercises-v1';
+export const SEED_ROUTINES_FLAG_KEY = 'repvault-seed-routines-v1';
+
+/** Almacén clave-valor síncrono para las marcas (en la app, `sqliteKvStorage`). */
+export interface SeedFlagStorage {
+  getItem: (key: string) => unknown;
+  setItem: (key: string, value: string) => unknown;
+}
+
+/**
+ * Siembra ejercicios y rutinas de ejemplo UNA sola vez por instalación (`_layout.tsx`, tras migrar).
+ * Cada tipo se guarda tras su marca: si la usuaria borra todos los ejemplos, no reaparecen en el
+ * siguiente arranque. La marca se escribe tras intentarlo aunque no se insertara nada (biblioteca
+ * con datos). Instalaciones previas sin marca de ejercicios: `seedIfEmpty` no inserta si ya hay datos.
+ * Puede lanzar si falla la BD (el llamador avisa y continúa); la marca de ese paso no se escribe.
+ */
+export function runInitialSeed(storage: SeedFlagStorage, db: AppDatabase = appDb): void {
+  if (storage.getItem(SEED_EXERCISES_FLAG_KEY) === null) {
+    seedIfEmpty(db);
+    storage.setItem(SEED_EXERCISES_FLAG_KEY, '1');
+  }
+  if (storage.getItem(SEED_ROUTINES_FLAG_KEY) === null) {
+    seedRoutinesIfEmpty(db);
+    storage.setItem(SEED_ROUTINES_FLAG_KEY, '1');
+  }
 }

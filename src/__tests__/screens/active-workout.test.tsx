@@ -20,6 +20,7 @@ const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
 const mockDismissTo = jest.fn();
+const mockStackScreen = jest.fn();
 
 jest.mock('expo-router', () => {
   const React = jest.requireActual('react');
@@ -28,7 +29,12 @@ jest.mock('expo-router', () => {
     useRouter: () => ({ push: mockPush, replace: mockReplace, back: mockBack, dismissTo: mockDismissTo }),
     useFocusEffect: (cb: () => void) => React.useEffect(cb, [cb]),
     Redirect: ({ href }: { href: string }) => React.createElement(Text, { testID: 'redirect' }, href),
-    Stack: { Screen: () => null },
+    Stack: {
+      Screen: (props: unknown) => {
+        mockStackScreen(props);
+        return null;
+      },
+    },
   };
 });
 
@@ -64,6 +70,7 @@ describe('ActiveWorkoutScreen (entrenamiento activo)', () => {
     mockPush.mockClear();
     mockReplace.mockClear();
     mockDismissTo.mockClear();
+    mockStackScreen.mockClear();
     jest.restoreAllMocks();
     resetStore();
     db.delete(workoutSets).run();
@@ -109,6 +116,16 @@ describe('ActiveWorkoutScreen (entrenamiento activo)', () => {
     expect(screen.getByTestId(`set-row-${sentadilla.id}-0`)).toBeOnTheScreen();
     expect(screen.getByTestId(`set-previous-${sentadilla.id}-0`)).toHaveTextContent('100 kg × 5');
     expect(screen.queryByTestId('session-empty')).toBeNull();
+  });
+
+  it('permite salir con el botón atrás (minimizar) pero sin gesto de deslizar', async () => {
+    startWithSentadilla();
+    await render(<ActiveWorkoutScreen />);
+
+    const options = mockStackScreen.mock.calls.at(-1)?.[0]?.options;
+    expect(options).toMatchObject({ gestureEnabled: false });
+    // Ocultar el botón atrás dejaba la pantalla sin salida en iOS (solo terminar o descartar).
+    expect(options?.headerBackVisible).not.toBe(false);
   });
 
   it('muestra el estado vacío cuando no hay ejercicios', async () => {

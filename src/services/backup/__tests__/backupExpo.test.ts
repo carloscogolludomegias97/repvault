@@ -10,7 +10,6 @@ import {
   buildBackup,
   exportBackupToJson,
   importBackup,
-  importBackupFromJson,
   pickBackupFile,
 } from '@/services/backup/backupService';
 
@@ -204,7 +203,13 @@ describe('backup: wrappers de Expo', () => {
     });
   });
 
-  describe('importBackupFromJson', () => {
+  // Mismo flujo que BackupCard (sin la confirmación): elegir + validar y, después, aplicar.
+  const importBackupFromJson = async (db: TestDb['db']) => {
+    const picked = await pickBackupFile(db);
+    return picked.status === 'picked' ? importBackup(picked.backup, db) : picked;
+  };
+
+  describe('flujo completo pickBackupFile + importBackup', () => {
     it('importa de extremo a extremo: elegir, validar y aplicar', async () => {
       files.set('file:///copia.json', JSON.stringify(buildBackup(source.db, NOW)));
       jest.mocked(DocumentPicker.getDocumentAsync).mockResolvedValueOnce(

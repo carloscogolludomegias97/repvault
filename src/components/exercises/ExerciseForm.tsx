@@ -11,7 +11,6 @@ interface ExerciseFormProps {
   submitLabel: string;
   /** Devuelve `true` si se guardó; el formulario queda bloqueado para evitar duplicados por doble toque. */
   onSubmit: (values: CreateExerciseInput) => boolean;
-  isSubmitting?: boolean;
   /** Contenido extra bajo el botón principal (p. ej. "Eliminar"). */
   children?: ReactNode;
 }
@@ -29,7 +28,7 @@ const inputClass =
   'min-h-14 rounded-xl border border-gray-300 bg-white px-4 text-base text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100';
 const labelClass = 'mb-2 mt-5 text-sm font-bold uppercase text-gray-700 dark:text-gray-300';
 
-export function ExerciseForm({ initialValues, submitLabel, onSubmit, isSubmitting, children }: ExerciseFormProps) {
+export function ExerciseForm({ initialValues, submitLabel, onSubmit, children }: ExerciseFormProps) {
   const [name, setName] = useState(initialValues?.name ?? '');
   const [muscleGroup, setMuscleGroup] = useState<MuscleGroup>(initialValues?.muscleGroup ?? 'chest');
   const [equipment, setEquipment] = useState(initialValues?.equipment ?? '');
@@ -162,9 +161,8 @@ export function ExerciseForm({ initialValues, submitLabel, onSubmit, isSubmittin
         testID="exercise-submit-button"
         accessibilityRole="button"
         accessibilityLabel={submitLabel}
-        disabled={isSubmitting}
         onPress={handleSubmit}
-        className="mt-8 min-h-14 items-center justify-center rounded-xl bg-indigo-600 active:bg-indigo-700 disabled:opacity-50">
+        className="mt-8 min-h-14 items-center justify-center rounded-xl bg-indigo-600 active:bg-indigo-700">
         <Text className="text-lg font-bold text-white">{submitLabel}</Text>
       </Pressable>
       {children}

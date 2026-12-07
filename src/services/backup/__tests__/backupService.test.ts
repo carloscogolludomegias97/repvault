@@ -1,7 +1,7 @@
 /** @jest-environment node */
 import { seedIfEmpty, seedRoutinesIfEmpty } from '@/db/seed';
 import { createExercise, getExerciseById } from '@/db/repositories/exerciseRepository';
-import { createRoutine } from '@/db/repositories/routineRepository';
+import { createRoutine, getRoutineById, updateRoutine } from '@/db/repositories/routineRepository';
 import { saveWorkoutSession } from '@/db/repositories/workoutRepository';
 import { exercises, routineExercises, routines, workoutSessions, workoutSets } from '@/db/schema';
 import { createTestDb, type TestDb } from '@/db/testing/createTestDb';
@@ -501,6 +501,52 @@ describe('applyBackup', () => {
     expect(summary.exercises).toBe(backup.data.exercises.length);
     expect(backup.data.exercises.length).toBeGreaterThan(120);
     expect(target.db.select().from(exercises).all()).toHaveLength(backup.data.exercises.length);
+  });
+
+  it('restaurar una rutina editada en local reemplaza su composición sin duplicar ejercicios', () => {
+    const backup = buildBackup(source.db, NOW);
+    applyBackup(backup, target.db);
+    const routineId = backup.data.routines[0].id;
+    const before = getRoutineById(routineId, target.db);
+    if (!before) throw new Error('falta la rutina importada');
+
+    // Editar en local regenera los ids de routine_exercises (updateRoutine reescribe la lista).
+    updateRoutine(
+      routineId,
+      {
+        name: before.name,
+        description: before.description,
+        isFromCoach: before.isFromCoach,
+        exercises: [...before.exercises].reverse().map((e) => ({
+          exerciseId: e.exercise.id,
+          targetSets: 5,
+          targetReps: '5',
+          restSeconds: 60,
+          notes: null,
+        })),
+      },
+      target.db,
+    );
+
+    applyBackup(backup, target.db);
+
+    const restored = getRoutineById(routineId, target.db);
+    const expected = byId(backup.data.routineExercises).map((r) => ({ id: r.id, exerciseId: r.exerciseId }));
+    expect(byId(restored?.exercises ?? []).map((r) => ({ id: r.id, exerciseId: r.exercise.id }))).toEqual(expected);
+    const exerciseIds = (restored?.exercises ?? []).map((e) => e.exercise.id);
+    expect(new Set(exerciseIds).size).toBe(exerciseIds.length);
+  });
+
+  it('no toca la composición de rutinas locales que no están en el archivo', () => {
+    const local = createExercise({ name: 'Local', muscleGroup: 'arms' }, target.db);
+    const mine = createRoutine(
+      { name: 'Mía', exercises: [{ exerciseId: local.id, targetSets: 3, targetReps: '10', restSeconds: 90 }] },
+      target.db,
+    );
+
+    applyBackup(buildBackup(source.db, NOW), target.db);
+
+    expect(getRoutineById(mine.id, target.db)?.exercises.map((e) => e.exercise.id)).toEqual([local.id]);
   });
 
   it('las tablas de referencia siguen existiendo tras importar (sin borrar rutinas locales)', () => {

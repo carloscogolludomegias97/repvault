@@ -53,14 +53,3 @@ export function formatRoutineTarget(sets: number, reps: string, restSeconds: num
   const rest = restSeconds <= 0 ? 'Sin descanso' : `Descanso ${restSeconds}s`;
   return `${sets} × ${reps} · ${rest}`;
 }
-
-/** "6 dic 2026, 18:30" (es-ES). */
-export function formatDateTime(epochMs: number): string {
-  return new Date(epochMs).toLocaleString('es-ES', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}

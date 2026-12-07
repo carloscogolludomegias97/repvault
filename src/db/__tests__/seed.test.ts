@@ -1,10 +1,19 @@
 /** @jest-environment node */
 import { createRoutine, getAllRoutines, getRoutineById } from '../repositories/routineRepository';
 import { exercises, MUSCLE_GROUPS, routines } from '../schema';
-import { SEED_EXERCISES, SEED_ROUTINES, seedIfEmpty, seedRoutinesIfEmpty } from '../seed';
+import {
+  runInitialSeed,
+  SEED_EXERCISES,
+  SEED_EXERCISES_FLAG_KEY,
+  SEED_ROUTINES,
+  SEED_ROUTINES_FLAG_KEY,
+  seedIfEmpty,
+  seedRoutinesIfEmpty,
+} from '../seed';
 import { createTestDb, type TestDb } from '../testing/createTestDb';
 import { parseTargetReps, normalizeTargetReps } from '@/utils/routine';
 import { ROUTINE_LIMITS } from '@/types/routine';
+import { createMemoryStorage } from '@/store/persistStorage';
 
 describe('seedIfEmpty', () => {
   let testDb: TestDb;
@@ -228,3 +237,51 @@ describe('seedRoutinesIfEmpty', () => {
   });
 });
 
+
+describe('runInitialSeed (una sola vez por instalación)', () => {
+  let testDb: TestDb;
+  const countRows = (table: 'exercises' | 'routines') =>
+    (testDb.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+  beforeEach(() => {
+    testDb = createTestDb();
+  });
+
+  afterEach(() => {
+    testDb.close();
+  });
+
+  it('siembra ejercicios y rutinas en el primer arranque y escribe ambas marcas', () => {
+    const storage = createMemoryStorage();
+
+    runInitialSeed(storage, testDb.db);
+
+    expect(countRows('exercises')).toBe(SEED_EXERCISES.length);
+    expect(countRows('routines')).toBe(SEED_ROUTINES.length);
+    expect(storage.data.get(SEED_EXERCISES_FLAG_KEY)).toBe('1');
+    expect(storage.data.get(SEED_ROUTINES_FLAG_KEY)).toBe('1');
+  });
+
+  it('si la usuaria borra todos los ejemplos, no reaparecen en el siguiente arranque', () => {
+    const storage = createMemoryStorage();
+    runInitialSeed(storage, testDb.db);
+
+    testDb.db.delete(routines).run();
+    testDb.db.delete(exercises).run();
+    runInitialSeed(storage, testDb.db);
+
+    expect(countRows('exercises')).toBe(0);
+    expect(countRows('routines')).toBe(0);
+  });
+
+  it('instalación previa sin marca de ejercicios: no duplica la biblioteca existente', () => {
+    seedIfEmpty(testDb.db);
+    const storage = createMemoryStorage({ [SEED_ROUTINES_FLAG_KEY]: '1' });
+
+    runInitialSeed(storage, testDb.db);
+
+    expect(countRows('exercises')).toBe(SEED_EXERCISES.length);
+    expect(countRows('routines')).toBe(0);
+    expect(storage.data.get(SEED_EXERCISES_FLAG_KEY)).toBe('1');
+  });
+});

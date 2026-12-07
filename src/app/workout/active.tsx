@@ -100,7 +100,10 @@ export default function ActiveWorkoutScreen() {
 
   return (
     <View className="flex-1 bg-gray-100 dark:bg-black">
-      <Stack.Screen options={{ title: 'Entrenamiento', gestureEnabled: false, headerBackVisible: false }} />
+      {/* Sin swipe-back (salidas accidentales), pero con botón atrás: minimiza el entrenamiento
+          (la sesión sigue persistida y se retoma desde la pestaña Entrenar). Ocultarlo dejaría
+          la pantalla sin salida en iOS salvo terminar o descartar. */}
+      <Stack.Screen options={{ title: 'Entrenamiento', gestureEnabled: false }} />
       <ActiveSessionHeader
         name={session.name}
         startedAt={session.startedAt}

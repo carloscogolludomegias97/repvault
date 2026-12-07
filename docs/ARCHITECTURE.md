@@ -58,7 +58,7 @@ Alias de imports: `@/*` → `./src/*` (en `tsconfig.json` y en `jest.config.js`)
 1. **SQLite local es la fuente de verdad.** Toda lectura y escritura pasa por `src/db/repositories/`; la app funciona completa sin red.
 2. **Migraciones versionadas.** `drizzle-kit generate` produce SQL en `drizzle/`, que se empaqueta con la app y se aplica al arrancar.
 3. **Zustand solo guarda estado efímero** (UI, sesión de entrenamiento en curso). Lo que deba sobrevivir a un cierre de la app se persiste en SQLite: los datos de dominio en `repvault.db` (Drizzle) y la sesión activa, que aún no es un registro definitivo, en el kv-store de expo-sqlite (§10.3).
-4. **Sincronización con salud unidireccional y diferida** (pospuesta a v2.0, ver §12). Al completar una sesión se guarda en local primero; después `src/services/health/` intenta exportarla a HealthKit / Health Connect. Un fallo o un permiso denegado nunca bloquea ni borra el registro local; se marca como pendiente de sincronizar y se reintenta.
+4. **Sin red ni servicios externos en v1.0.** La única salida de datos es la copia JSON manual (§14). La sincronización con Apple Health / Health Connect está pospuesta a la v2.0 (diseño previsto en §12: unidireccional, diferida y nunca bloqueante para el guardado local).
 
 ## 5. Modelo de datos
 
@@ -154,8 +154,8 @@ erDiagram
 ## 8. Datos iniciales (seed)
 - `src/db/seed.ts` exporta `SEED_EXERCISES` (10 ejercicios de ejemplo en español, con notas técnicas detalladas de la entrenadora) y `seedIfEmpty(db = appDb)`.
 - `seedIfEmpty` comprueba si `exercises` está vacía y, solo en ese caso, inserta todos los ejemplos en una única transacción. Devuelve el número insertado (0 si ya había datos), así que es seguro ejecutarlo en cada arranque.
-- `src/app/_layout.tsx` lo llama una vez tras `useDatabaseMigrations()` y antes de ocultar el splash. Si falla, avisa con `console.warn` y la app continúa.
-- Rutinas de ejemplo (Fase 3): `seedRoutinesIfEmpty(db = appDb)` (ver §11.7) se llama en `_layout.tsx` justo después de `seedIfEmpty()`, dentro del mismo `try/catch`, y solo si la marca de una sola vez `repvault-seed-routines-v1` no existe en el kv-store (`sqliteKvStorage`, `src/store/persistStorage.ts`). La marca se escribe tras intentarlo, aunque no se creara nada: así, si la usuaria borra todas sus rutinas, los ejemplos no vuelven a aparecer. `seedRoutinesIfEmpty` en sí solo mira la tabla (sin estado), para que sea fácil de testear.
+- `src/app/_layout.tsx` llama una vez a `runInitialSeed(sqliteKvStorage)` tras `useDatabaseMigrations()` y antes de ocultar el splash. Si falla, avisa con `console.warn` y la app continúa.
+- `runInitialSeed(storage, db = appDb)` (`src/db/seed.ts`) ejecuta `seedIfEmpty` y, después, `seedRoutinesIfEmpty` (§11.7), cada uno **solo si su marca de una sola vez no existe** en el kv-store (`repvault-seed-exercises-v1`, `repvault-seed-routines-v1`). Cada marca se escribe tras intentarlo, aunque no se insertara nada: si la usuaria borra todos los ejemplos (ejercicios o rutinas), no vuelven a aparecer al reiniciar. Instalaciones anteriores sin la marca de ejercicios no se ven afectadas (`seedIfEmpty` no inserta si ya hay datos). Las funciones `seed*IfEmpty` solo miran la tabla (sin estado); el almacén de marcas se inyecta, así que todo es testeable con `createMemoryStorage()`.
 
 ## 9. Testing
 Tres niveles, todos con Jest (`npm test`):
@@ -244,7 +244,7 @@ sequenceDiagram
 - `partialize` persiste solo `PersistedWorkoutState` (`activeSession`, `previousPerformance`, `restDurationSeconds`, `restTimerSeconds`, `restEndsAt`, `isRestTimerRunning`); nunca `error` ni `isSaving`. Clave `repvault-active-workout`, `version: 1` (subir y añadir `migrate` si cambia la forma).
 - Todo lo persistido es JSON puro: fechas como epoch ms (de ahí `LastPerformance.performedAt: number`).
 - Como el temporizador no hace "tick" dentro del store, solo se escribe en disco ante acciones de usuario (unos pocos KB); `updateSet` escribe en cada pulsación de tecla (escritura síncrona de unos pocos KB en el kv-store). Aceptable a esta escala; si se nota latencia al teclear, coalescer escrituras en `sqliteKvStorage` (debounce + flush en `AppState` background).
-- Navegación: al terminar, `router.replace('/workout/[id]')` (atrás vuelve a la pestaña Entrenar); al descartar, `router.dismissTo('/workout')` (vuelve a la instancia existente de `(tabs)`; `replace` apilaría una segunda).
+- Navegación: la pantalla activa desactiva el gesto de deslizar (`gestureEnabled: false`) pero **mantiene el botón atrás**, que la minimiza (la sesión sigue en el kv-store y se retoma con "Continuar entrenamiento en curso"); ocultarlo dejaría la pantalla sin salida en iOS. Al terminar, `router.replace('/workout/[id]')` (atrás vuelve a la pestaña Entrenar); al descartar, `router.dismissTo('/workout')` (vuelve a la instancia existente de `(tabs)`; `replace` apilaría una segunda).
 - **Alternativa descartada:** escribir la sesión en `workout_sessions` con `ended_at = NULL` y actualizar en cada serie. Más escrituras, mezcla sesiones a medias con el historial y obliga a filtrar `ended_at IS NOT NULL` en todas partes. Se mantiene el filtro igualmente como defensa.
 
 ### 10.4 Guardado al terminar (transacción)
@@ -357,7 +357,7 @@ sequenceDiagram
 
 ### 11.7 Rutinas de ejemplo (seed)
 - `SEED_ROUTINES: readonly SeedRoutine[]` y `seedRoutinesIfEmpty(db = appDb): number` en `src/db/seed.ts`: si `routines` está vacía, crea en una transacción 2 rutinas de la entrenadora (`isFromCoach = true`) con ejercicios del seed buscados **por nombre exacto**; los que no existan se omiten (y una rutina sin ningún ejercicio no se crea). Devuelve el número de rutinas creadas.
-- Se llama en `src/app/_layout.tsx` justo después de `seedIfEmpty()` (mismo `try/catch` + `console.warn`), guardado por la marca `repvault-seed-routines-v1` en el kv-store.
+- Se llama desde `runInitialSeed` (§8) justo después de `seedIfEmpty()`, guardado por la marca `repvault-seed-routines-v1` en el kv-store.
 - Instalaciones existentes (ejercicios ya sembrados, sin rutinas y sin marca) recibirán las rutinas de ejemplo en el siguiente arranque. No duplica nada: solo se inserta si `routines` está vacía.
 - Si la usuaria borra todas sus rutinas, los ejemplos **no** reaparecen: la marca ya está escrita. Para volver a sembrar (solo en desarrollo) hay que borrar esa clave o cambiar su versión (`-v2`).
 
@@ -451,6 +451,17 @@ Es un **merge**: nunca borra datos locales ausentes del archivo. Cada fila se in
 `INSERT ... ON CONFLICT(id) DO UPDATE` (se sobrescriben todas las columnas salvo `id`), por lotes de 50
 filas (límite de variables de SQLite). Todo ocurre en UNA transacción síncrona: cualquier error revierte
 la importación completa.
+
+**Excepción: composición de rutinas.** Para cada rutina presente en el archivo, sus `routine_exercises` locales
+se borran antes de insertar las del archivo (la rutina queda exactamente como en la copia). Motivo:
+`updateRoutine` regenera los ids de `routine_exercises` en cada edición (§11.3), así que un upsert por id
+sumaría las filas locales y las del archivo (ejercicios duplicados en la rutina y `exerciseId` repetidos,
+que el Workout Player no admite). Las rutinas locales que no están en el archivo no se tocan.
+
+**Limitación conocida:** en una instalación nueva, los ejemplos del seed tienen UUID distintos a los de la copia,
+así que tras importar aparecen duplicados por nombre (10 ejercicios y 2 rutinas de ejemplo). No tienen
+series y se pueden borrar a mano. Deduplicar por nombre se descartó: podría fusionar ejercicios distintos
+que la usuaria haya llamado igual.
 
 ### 14.3 Orden de claves foráneas
 `exercises` -> `routines` -> `routine_exercises` -> `workout_sessions` -> `workout_sets`

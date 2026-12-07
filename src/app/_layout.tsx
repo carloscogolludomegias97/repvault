@@ -10,7 +10,7 @@ import '../global.css';
 import { useColorScheme } from '@/components/useColorScheme';
 import { APP_COLORS, navigationThemeFor } from '@/constants/theme';
 import { useDatabaseMigrations } from '@/db/client';
-import { seedIfEmpty, seedRoutinesIfEmpty } from '@/db/seed';
+import { runInitialSeed } from '@/db/seed';
 import { sqliteKvStorage } from '@/store/persistStorage';
 // Importarlo aquí rehidrata y aplica la preferencia de tema (claro/oscuro) antes del primer render.
 import '@/store/useThemeStore';
@@ -25,23 +25,14 @@ export const unstable_settings = {
   anchor: '(tabs)',
 };
 
-// Datos iniciales: se ejecuta una única vez por arranque, justo después de migrar.
-// `seedIfEmpty` es síncrono e idempotente (no inserta nada si ya hay ejercicios).
-// Si falla, se registra el aviso y la app continúa con la biblioteca vacía.
-// Rutinas de ejemplo: se siembran una única vez por instalación. La marca en el kv-store evita
-// re-sembrar si el usuario borra todas sus rutinas a propósito (seedRoutinesIfEmpty solo mira la tabla).
-const SEED_ROUTINES_FLAG_KEY = 'repvault-seed-routines-v1';
-
+// Datos iniciales: una única vez por instalación, justo después de migrar (marcas en el kv-store,
+// ver `runInitialSeed`). Si falla, se registra el aviso y la app continúa.
 let seedAttempted = false;
 function ensureSeeded(): true {
   if (!seedAttempted) {
     seedAttempted = true;
     try {
-      seedIfEmpty();
-      if (sqliteKvStorage.getItem(SEED_ROUTINES_FLAG_KEY) === null) {
-        seedRoutinesIfEmpty();
-        sqliteKvStorage.setItem(SEED_ROUTINES_FLAG_KEY, '1');
-      }
+      runInitialSeed(sqliteKvStorage);
     } catch (e) {
       console.warn('No se pudieron cargar los datos iniciales:', e);
     }
