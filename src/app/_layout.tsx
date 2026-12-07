@@ -1,16 +1,20 @@
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import * as SystemUI from 'expo-system-ui';
+import { useEffect, useMemo } from 'react';
 import { Text, View } from 'react-native';
 import 'react-native-reanimated';
 import '../global.css';
 
 import { useColorScheme } from '@/components/useColorScheme';
+import { APP_COLORS, navigationThemeFor } from '@/constants/theme';
 import { useDatabaseMigrations } from '@/db/client';
 import { seedIfEmpty, seedRoutinesIfEmpty } from '@/db/seed';
 import { startHealthAutoSync } from '@/store/useHealthStore';
 import { sqliteKvStorage } from '@/store/persistStorage';
+// Importarlo aquí rehidrata y aplica la preferencia de tema (claro/oscuro) antes del primer render.
+import '@/store/useThemeStore';
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -79,8 +83,8 @@ export default function RootLayout() {
 
   if (migrationError) {
     return (
-      <View className="flex-1 items-center justify-center bg-white p-6">
-        <Text className="text-center text-base text-red-600">
+      <View className="flex-1 items-center justify-center bg-white p-6 dark:bg-black">
+        <Text className="text-center text-base text-red-600 dark:text-red-400">
           Error al preparar la base de datos: {migrationError.message}
         </Text>
       </View>
@@ -96,9 +100,16 @@ export default function RootLayout() {
 
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
+  const theme = useMemo(() => navigationThemeFor(colorScheme), [colorScheme]);
+
+  // Color de la vista raíz nativa (expo-system-ui): evita destellos blancos en modo oscuro
+  // al abrir el teclado o durante las transiciones en Android.
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(APP_COLORS[colorScheme].background).catch(() => {});
+  }, [colorScheme]);
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={theme}>
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="exercise/new" options={{ title: 'Nuevo ejercicio' }} />

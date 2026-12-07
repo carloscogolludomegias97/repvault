@@ -8,6 +8,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'repvault',
+  // Claro/oscuro según el sistema (o la preferencia de Perfil). En Android lo aplica expo-system-ui.
   userInterfaceStyle: 'automatic',
   ios: {
     supportsTablet: true,
@@ -42,8 +43,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         image: './assets/images/splash-icon.png',
         resizeMode: 'contain',
         backgroundColor: '#ffffff',
+        dark: {
+          image: './assets/images/splash-icon.png',
+          backgroundColor: '#000000',
+        },
       },
     ],
+    // Necesario para que `userInterfaceStyle: 'automatic'` funcione en Android (modo oscuro).
+    // Ver docs/ARCHITECTURE.md §13.
+    'expo-system-ui',
     'expo-sqlite',
     // Salud (Fase 4, docs/ARCHITECTURE.md §12.7). El plugin añade el entitlement
     // `com.apple.developer.healthkit` y las claves de Info.plist; `background: false` omite el

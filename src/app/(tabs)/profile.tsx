@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { ScrollView, Text } from 'react-native';
 
 import { AboutSection } from '@/components/profile/AboutSection';
+import { AppearanceSection } from '@/components/profile/AppearanceSection';
 import { HealthCard } from '@/components/profile/HealthCard';
 import { PendingSyncBanner } from '@/components/profile/PendingSyncBanner';
 import { ProfileStats } from '@/components/profile/ProfileStats';
@@ -34,6 +35,7 @@ export default function PerfilScreen() {
       <HealthCard />
       <PendingSyncBanner />
       <ProfileStats stats={stats} latestWeightKg={latestWeightKg} />
+      <AppearanceSection />
       <AboutSection />
     </ScrollView>
   );

@@ -500,3 +500,26 @@ Todo con Config Plugins en `app.config.ts` (CNG; `ios/`/`android/` no se version
 - `useWorkoutStore`: `finishSession` llama a `onSessionSaved` con el id solo al guardar con éxito, y un `onSessionSaved` que lanza no cambia el resultado.
 - Pantallas: Perfil y detalle con `setHealthServiceForTesting(fake)`.
 - Cobertura añadida (Fase 4, QA): `unsupported.test.ts` y `contract.test.ts` (con la librería nativa fallando, ambas implementaciones nunca lanzan), `nativeMocks.test.ts` (verifica los mocks de `__mocks__/`), `useHealthStore.test.ts` (estado, conexión, toggle, `syncSession`/`syncAllPending` incluido dedupe y reentrada, persistencia y `startHealthAutoSync`), `workoutHealthIntegration.test.ts` (`finishSession` → `onSessionSaved`, listener roto y Salud no disponible), `profile-screen.test.tsx` y `workout-detail-sync.test.tsx`.
+
+## 13. Modo oscuro
+
+### 13.1 Dependencia nueva: `expo-system-ui` (~58.0.7)
+**Justificación:** en Android, `userInterfaceStyle: 'automatic'` de `app.config.ts` solo surte efecto si
+`expo-system-ui` está instalado (su config plugin escribe el estilo en el tema nativo y habilita
+`Appearance`). Sin él la app queda fijada en modo claro y las clases `dark:` de NativeWind nunca se
+activan. Además aporta `SystemUI.setBackgroundColorAsync`, que pinta la vista raíz nativa con el
+fondo del tema y evita destellos blancos (teclado, transiciones) en modo oscuro. Es un módulo
+oficial de Expo, sin coste en iOS y compatible con CNG (se declara en `plugins`).
+
+### 13.2 Funcionamiento
+- **Estilos:** cada pantalla usa variantes `dark:` de NativeWind (`darkMode: 'media'` del preset), que
+  siguen a `Appearance` de React Native.
+- **Preferencia del usuario** (`src/store/useThemeStore.ts`): `system | light | dark`, persistida en el
+  kv-store. Se aplica con `Appearance.setColorScheme('auto' | 'light' | 'dark')`, lo que actualiza a la vez
+  `useColorScheme` y NativeWind. Se rehidrata de forma síncrona al importar el store en `_layout`, antes del
+  primer render. Se elige en Perfil → Apariencia (`AppearanceSection`).
+- **Navegación:** `navigationThemeFor()` (`src/constants/theme.ts`) adapta `DefaultTheme`/`DarkTheme` a la
+  paleta de la app (`APP_COLORS`) para cabeceras, barra de pestañas y fondo entre transiciones.
+- **Splash:** `expo-splash-screen` tiene variante `dark` (fondo `#000000`).
+- **Tests:** `expo-system-ui` se mockea en `jest.setup.js`; `Appearance.setColorScheme` se espía en los tests
+  del store y de `AppearanceSection`.

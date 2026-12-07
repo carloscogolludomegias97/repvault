@@ -56,3 +56,9 @@ jest.mock('./src/services/health/platformService', () => {
   const { unsupportedHealthService } = jest.requireActual('./src/services/health/unsupported');
   return { __esModule: true, platformHealthService: unsupportedHealthService };
 });
+
+// expo-system-ui (color de la vista raíz nativa): sin módulo nativo en Jest.
+jest.mock('expo-system-ui', () => ({
+  setBackgroundColorAsync: jest.fn(() => Promise.resolve()),
+  getBackgroundColorAsync: jest.fn(() => Promise.resolve(null)),
+}));
