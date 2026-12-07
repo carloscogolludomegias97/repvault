@@ -21,6 +21,9 @@ RepVault es una app móvil nativa (iOS y Android) **offline-first** para que una
 - `better-sqlite3` + `@types/better-sqlite3` (dev): `expo-sqlite` es un módulo nativo y no se ejecuta en Jest/Node. better-sqlite3 es SQLite real y síncrono (mismo modelo que `expo-sqlite` en modo sync), con driver oficial de Drizzle, así que los tests de repositorios ejecutan las mismas migraciones y el mismo SQL que la app. Solo se usa en `src/db/testing/` y nunca entra en el bundle.
 
 - `expo-dev-client`: menú de desarrollo y lanzador para los Development Builds (`npm run ios` / `npm run android` ejecutan `expo run:*`). Sustituye a Expo Go, que no puede cargar HealthKit ni Health Connect.
+- `expo-file-system` (~58): API moderna `File`/`Paths` para escribir la copia JSON en la caché y leer el archivo elegido al importar. Módulo oficial de Expo, compatible con CNG.
+- `expo-sharing`: abre el menú de compartir del sistema (AirDrop, Archivos, Drive...) para sacar la copia JSON del dispositivo sin servidor propio.
+- `expo-document-picker`: selector de archivos del sistema para elegir la copia JSON a importar.
 
 Política: no se añade ninguna librería sin justificarla en este documento.
 
@@ -525,3 +528,43 @@ oficial de Expo, sin coste en iOS y compatible con CNG (se declara en `plugins`)
 - **Splash:** `expo-splash-screen` tiene variante `dark` (fondo `#000000`).
 - **Tests:** `expo-system-ui` se mockea en `jest.setup.js`; `Appearance.setColorScheme` se espía en los tests
   del store y de `AppearanceSection`.
+
+## 14. Copia de seguridad (JSON)
+
+Módulo: `src/services/backup/backupService.ts`; UI: `src/components/profile/BackupCard.tsx` (Perfil).
+
+### 14.1 Formato (`version: 1`)
+```
+{ "version": 1, "exportedAt": "<ISO>", "data": {
+    "exercises": [], "routines": [], "routineExercises": [], "workoutSessions": [], "workoutSets": [] } }
+```
+Cada fila replica las columnas del esquema en camelCase. Las fechas (`createdAt`, `updatedAt`, `startedAt`,
+`endedAt`, `exportedAt`) se serializan como cadenas ISO 8601 UTC; la BD guarda segundos, por lo que la
+ida y vuelta es exacta. Los booleanos son `true/false` y los nulos `null`.
+
+### 14.2 Importación: fusión por upsert
+Es un **merge**: nunca borra datos locales ausentes del archivo. Cada fila se inserta con
+`INSERT ... ON CONFLICT(id) DO UPDATE` (se sobrescriben todas las columnas salvo `id`), por lotes de 50
+filas (límite de variables de SQLite). Todo ocurre en UNA transacción síncrona: cualquier error revierte
+la importación completa.
+
+### 14.3 Orden de claves foráneas
+`exercises` -> `routines` -> `routine_exercises` -> `workout_sessions` -> `workout_sets`
+(los padres siempre antes que los hijos; `PRAGMA foreign_keys = ON`).
+
+### 14.4 Validación (`parseBackup`, sin librerías)
+JSON válido, objeto con `version === 1` (versiones más nuevas se rechazan con un mensaje claro), `exportedAt`
+y `data` con las cinco listas; tipos de cada campo (ids no vacíos, `muscleGroup` dentro de `MUSCLE_GROUPS`,
+números finitos, fechas ISO), ids únicos por tabla e integridad referencial: el padre de cada fila
+(ejercicio, rutina, sesión) debe estar en el archivo o ya existir en la BD; `routineId` de una sesión puede ser
+`null`. Los errores se devuelven como `{ ok: false, error }` en español.
+
+### 14.5 Flujo de importación en la UI
+`pickBackupFile()` (selector + lectura + validación, sin tocar la BD) -> `Alert` de confirmación con el
+resumen -> `importBackup(backup)` -> recarga de stores (ejercicios, rutinas, salud) y estadísticas. Las sesiones
+importadas conservan su `syncedToHealth`; no se emite nada a Salud. La sesión activa del Workout Player no se modifica.
+
+### 14.6 Tests
+- `src/services/backup/__tests__/backupService.test.ts` (`node`): nombre de fichero, `buildBackup`, `parseBackup` (válidos e inválidos), `applyBackup` (round trip, idempotencia, upsert, merge, transacción, lotes de 50).
+- `src/services/backup/__tests__/backupExpo.test.ts` (`node`, mocks propios de `expo-file-system`, `expo-sharing` y `expo-document-picker`): envoltorios de exportación e importación.
+- `src/__tests__/components/BackupCard.test.tsx` (`jest-expo`): exportar (éxito, error, doble toque), importar (cancelado, alerta, "Cancelar", "Importar" con recarga de stores, archivo inválido).

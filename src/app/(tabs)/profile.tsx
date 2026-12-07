@@ -4,6 +4,7 @@ import { ScrollView, Text } from 'react-native';
 
 import { AboutSection } from '@/components/profile/AboutSection';
 import { AppearanceSection } from '@/components/profile/AppearanceSection';
+import { BackupCard } from '@/components/profile/BackupCard';
 import { HealthCard } from '@/components/profile/HealthCard';
 import { PendingSyncBanner } from '@/components/profile/PendingSyncBanner';
 import { ProfileStats } from '@/components/profile/ProfileStats';
@@ -18,15 +19,19 @@ export default function PerfilScreen() {
   const latestWeightKg = useHealthStore((s) => s.latestWeightKg);
   const checkStatus = useHealthStore((s) => s.checkStatus);
 
+  const loadStats = useCallback(() => {
+    try {
+      setStats(getGlobalStats());
+    } catch (e) {
+      console.warn('No se pudieron cargar las estadísticas:', e);
+    }
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
-      try {
-        setStats(getGlobalStats());
-      } catch (e) {
-        console.warn('No se pudieron cargar las estadísticas:', e);
-      }
+      loadStats();
       void checkStatus();
-    }, [checkStatus]),
+    }, [loadStats, checkStatus]),
   );
 
   return (
@@ -36,6 +41,7 @@ export default function PerfilScreen() {
       <PendingSyncBanner />
       <ProfileStats stats={stats} latestWeightKg={latestWeightKg} />
       <AppearanceSection />
+      <BackupCard onImported={loadStats} />
       <AboutSection />
     </ScrollView>
   );

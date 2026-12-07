@@ -62,3 +62,27 @@ jest.mock('expo-system-ui', () => ({
   setBackgroundColorAsync: jest.fn(() => Promise.resolve()),
   getBackgroundColorAsync: jest.fn(() => Promise.resolve(null)),
 }));
+
+// Copia de seguridad: módulos nativos de Expo sin implementación en Jest.
+jest.mock('expo-file-system', () => {
+  class File {
+    constructor(...parts) {
+      this.uri = 'file:///mock/' + parts.map((p) => (typeof p === 'string' ? p : p.uri)).join('/');
+    }
+    create() {}
+    write() {}
+    async text() {
+      return '';
+    }
+  }
+  return { File, Directory: class Directory {}, Paths: { cache: { uri: 'file:///mock/cache' }, document: { uri: 'file:///mock/doc' } } };
+});
+
+jest.mock('expo-sharing', () => ({
+  isAvailableAsync: jest.fn(() => Promise.resolve(true)),
+  shareAsync: jest.fn(() => Promise.resolve()),
+}));
+
+jest.mock('expo-document-picker', () => ({
+  getDocumentAsync: jest.fn(() => Promise.resolve({ canceled: true, assets: null })),
+}));
