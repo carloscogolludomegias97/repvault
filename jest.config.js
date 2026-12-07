@@ -1,11 +1,14 @@
 /** @type {import('jest').Config} */
 module.exports = {
   preset: 'jest-expo',
-  // `__mocks__` en raíz: mocks manuales de librerías nativas (salud) que Jest usa automáticamente.
-  roots: ['<rootDir>/src', '<rootDir>/__mocks__'],
   setupFiles: ['<rootDir>/jest.setup.js'],
-  // El primer render de pantalla transforma muchos módulos; con CPU cargada 5 s no bastan.
-  testTimeout: 15000,
+  setupFilesAfterEnv: ['<rootDir>/jest.setup.after-env.js'],
+  // Con más workers que núcleos reales, el primer render de cada suite (transformación
+  // de Expo/NativeWind en frío) compite por CPU y supera los timeouts. 50% es estable.
+  maxWorkers: '50%',
+  // El primer test de cada suite de pantalla transforma muchos módulos: con caché fría y CPU
+  // cargada, 15 s no bastaban (ver docs/ARCHITECTURE.md §9).
+  testTimeout: 30000,
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
   },

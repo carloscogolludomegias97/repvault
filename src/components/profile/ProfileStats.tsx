@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 
-import type { GlobalStats } from '@/types/health';
-import { formatNumberInput, formatVolumeKg } from '@/utils/format';
+import type { GlobalStats } from '@/types/workout';
+import { formatVolumeKg } from '@/utils/format';
 
 interface StatTileProps {
   testID: string;
@@ -24,10 +24,9 @@ function StatTile({ testID, label, value }: StatTileProps) {
 
 interface ProfileStatsProps {
   stats: GlobalStats;
-  latestWeightKg: number | null;
 }
 
-export function ProfileStats({ stats, latestWeightKg }: ProfileStatsProps) {
+export function ProfileStats({ stats }: ProfileStatsProps) {
   return (
     <View testID="profile-stats" className="mt-4 rounded-2xl bg-white p-4 dark:bg-gray-900">
       <Text className="mb-3 text-lg font-bold text-gray-900 dark:text-gray-100">Tus estadísticas</Text>
@@ -35,9 +34,6 @@ export function ProfileStats({ stats, latestWeightKg }: ProfileStatsProps) {
         <StatTile testID="stat-total-workouts" label="Entrenamientos" value={String(stats.totalWorkouts)} />
         <StatTile testID="stat-total-volume" label="Volumen total" value={formatVolumeKg(stats.totalVolumeKg)} />
         <StatTile testID="stat-total-exercises" label="Ejercicios" value={String(stats.totalExercises)} />
-        {latestWeightKg !== null ? (
-          <StatTile testID="stat-body-weight" label="Peso corporal" value={`${formatNumberInput(latestWeightKg)} kg`} />
-        ) : null}
       </View>
     </View>
   );

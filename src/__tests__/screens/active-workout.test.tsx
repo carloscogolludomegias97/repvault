@@ -102,7 +102,8 @@ describe('ActiveWorkoutScreen (entrenamiento activo)', () => {
     startWithSentadilla();
     await render(<ActiveWorkoutScreen />);
 
-    expect(screen.getByTestId('session-stopwatch')).toHaveTextContent('00:00');
+    // Cronómetro sobre reloj real: bajo carga el primer render puede tardar segundos, así que solo exigimos < 1 min.
+    expect(screen.getByTestId('session-stopwatch')).toHaveTextContent(/^00:\d{2}$/);
     expect(screen.getByText('Pierna')).toBeOnTheScreen();
     expect(screen.getByTestId(`session-exercise-${sentadilla.id}`)).toBeOnTheScreen();
     expect(screen.getByTestId(`set-row-${sentadilla.id}-0`)).toBeOnTheScreen();

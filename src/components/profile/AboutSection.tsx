@@ -12,7 +12,7 @@ export function AboutSection() {
         </Text>
       ) : null}
       <Text className="mt-2 text-base text-gray-700 dark:text-gray-300">
-        Tus datos se guardan solo en este dispositivo (100% offline-first). La sincronización con Salud es opcional.
+        Tus datos se guardan solo en este dispositivo (100% offline-first).
       </Text>
     </View>
   );

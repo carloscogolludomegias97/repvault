@@ -322,6 +322,19 @@ describe('createWorkoutStore', () => {
       expect(sets[0]).toMatchObject({ exerciseId: sentadilla.id, weightKg: 100, reps: 5, setNumber: 1 });
     });
 
+    it('guarda la sesión con syncedToHealth=false sin depender de ningún servicio de salud', () => {
+      state().startSession('Pierna');
+      state().addExerciseToSession(sentadilla);
+      state().updateSet(sentadilla.id, 0, { weightKg: 100, reps: 5 });
+      state().toggleSetCompleted(sentadilla.id, 0);
+
+      const savedId = state().finishSession();
+
+      const row = testDb.db.select().from(workoutSessions).all()[0];
+      expect(row).toMatchObject({ id: savedId, syncedToHealth: false });
+      expect(state().error).toBeNull();
+    });
+
     it('sin series completadas devuelve undefined, muestra error y conserva la sesión', () => {
       const id = state().startSession();
       state().addExerciseToSession(sentadilla);

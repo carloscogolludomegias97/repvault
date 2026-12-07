@@ -4,11 +4,8 @@ import {
   deleteWorkoutSession,
   getGlobalStats,
   getLastPerformanceByExercise,
-  getUnsyncedSessions,
   getWorkoutHistory,
-  getWorkoutSessionById,
   getWorkoutSessionDetail,
-  markSessionSynced,
   saveWorkoutSession,
   WorkoutValidationError,
 } from '../repositories/workoutRepository';
@@ -372,7 +369,7 @@ describe('workoutRepository', () => {
     });
   });
 
-  describe('Salud (Fase 4)', () => {
+  describe('getGlobalStats y utilidades', () => {
     /** Inserta una serie cruda para controlar `completed` y la sesión. */
     const insertRawSet = (
       sessionId: string,
@@ -387,59 +384,6 @@ describe('workoutRepository', () => {
         .values({ sessionId, exerciseId, exerciseOrder: 0, setNumber, weightKg, reps, completed })
         .run();
     };
-
-    describe('getWorkoutSessionById', () => {
-      it('devuelve la fila de la sesión sin series', () => {
-        const saved = saveWorkoutSession(sessionInput({ notes: 'ok' }), db());
-        const row = getWorkoutSessionById(saved.id, db());
-        expect(row).toMatchObject({ id: saved.id, name: 'Pierna', notes: 'ok', syncedToHealth: false });
-        expect(row).not.toHaveProperty('sets');
-      });
-
-      it('devuelve undefined si no existe', () => {
-        expect(getWorkoutSessionById('no-existe', db())).toBeUndefined();
-      });
-    });
-
-    describe('markSessionSynced', () => {
-      it('marca synced_to_health y devuelve true', () => {
-        const saved = saveWorkoutSession(sessionInput(), db());
-
-        expect(markSessionSynced(saved.id, db())).toBe(true);
-
-        expect(getWorkoutSessionById(saved.id, db())?.syncedToHealth).toBe(true);
-      });
-
-      it('devuelve true aunque ya estuviera marcada (idempotente)', () => {
-        const saved = saveWorkoutSession(sessionInput(), db());
-        markSessionSynced(saved.id, db());
-
-        expect(markSessionSynced(saved.id, db())).toBe(true);
-        expect(getWorkoutSessionById(saved.id, db())?.syncedToHealth).toBe(true);
-      });
-
-      it('devuelve false si la sesión no existe', () => {
-        expect(markSessionSynced('no-existe', db())).toBe(false);
-      });
-    });
-
-    describe('getUnsyncedSessions', () => {
-      it('solo devuelve sesiones terminadas y no sincronizadas, la más antigua primero', () => {
-        insertRawSession('tarde', at('2026-12-02T10:00:00Z'), at('2026-12-02T11:00:00Z'));
-        insertRawSession('temprano', at('2026-12-01T10:00:00Z'), at('2026-12-01T11:00:00Z'));
-        insertRawSession('en-curso', at('2026-12-03T10:00:00Z'), null);
-        insertRawSession('ya-sync', at('2026-11-30T10:00:00Z'), at('2026-11-30T11:00:00Z'));
-        markSessionSynced('ya-sync', db());
-
-        const pending = getUnsyncedSessions(db()).map((s) => s.id);
-
-        expect(pending).toEqual(['temprano', 'tarde']);
-      });
-
-      it('devuelve [] si no hay pendientes', () => {
-        expect(getUnsyncedSessions(db())).toEqual([]);
-      });
-    });
 
     describe('getGlobalStats', () => {
       it('devuelve ceros en una BD vacía', () => {

@@ -1,13 +1,13 @@
 # RepVault — Arquitectura
 
 ## 1. Visión general
-RepVault es una app móvil nativa (iOS y Android) **offline-first** para que una entrenadora personal guarde su biblioteca de ejercicios y notas técnicas, construya rutinas, registre sesiones en el gimnasio y sincronice los entrenamientos completados con Apple Health y Google Health Connect.
+RepVault es una app móvil nativa (iOS y Android) **offline-first** para que una entrenadora personal guarde su biblioteca de ejercicios y notas técnicas, construya rutinas, registre sesiones en el gimnasio y (pospuesto a la v2.0) sincronice los entrenamientos completados con Apple Health y Google Health Connect.
 
 ## 2. Stack (Fase 0)
 
 | Área | Elección | Motivo |
 |---|---|---|
-| Framework | Expo SDK 58 + React Native 0.88 (CNG / Development Builds) | Toolchain nativo gestionado; `ios/` y `android/` se regeneran con `expo prebuild`. No se usa Expo Go (HealthKit y Health Connect requieren código nativo). |
+| Framework | Expo SDK 58 + React Native 0.88 (CNG / Development Builds) | Toolchain nativo gestionado; `ios/` y `android/` se regeneran con `expo prebuild`. No se usa Expo Go (los módulos nativos y, en v2.0, HealthKit y Health Connect requieren código nativo). |
 | Lenguaje | TypeScript 6 en modo `strict` | Seguridad de tipos en todo el código. |
 | Navegación | Expo Router (`src/app/`) | Rutas basadas en ficheros, deep links con el scheme `repvault://`, rutas tipadas. |
 | Base de datos | `expo-sqlite` + `drizzle-orm` (`drizzle-kit` en dev) | SQLite en el dispositivo es la fuente de verdad; Drizzle aporta consultas tipadas y migraciones generadas. |
@@ -20,10 +20,12 @@ RepVault es una app móvil nativa (iOS y Android) **offline-first** para que una
 - `babel-plugin-inline-import` (dev): permite importar los ficheros `.sql` de migraciones que genera `drizzle-kit` para que se apliquen en el dispositivo con `useMigrations` de `drizzle-orm/expo-sqlite/migrator`.
 - `better-sqlite3` + `@types/better-sqlite3` (dev): `expo-sqlite` es un módulo nativo y no se ejecuta en Jest/Node. better-sqlite3 es SQLite real y síncrono (mismo modelo que `expo-sqlite` en modo sync), con driver oficial de Drizzle, así que los tests de repositorios ejecutan las mismas migraciones y el mismo SQL que la app. Solo se usa en `src/db/testing/` y nunca entra en el bundle.
 
-- `expo-dev-client`: menú de desarrollo y lanzador para los Development Builds (`npm run ios` / `npm run android` ejecutan `expo run:*`). Sustituye a Expo Go, que no puede cargar HealthKit ni Health Connect.
+- `expo-dev-client`: menú de desarrollo y lanzador para los Development Builds (`npm run ios` / `npm run android` ejecutan `expo run:*`). Sustituye a Expo Go, que no puede cargar módulos nativos propios.
 - `expo-file-system` (~58): API moderna `File`/`Paths` para escribir la copia JSON en la caché y leer el archivo elegido al importar. Módulo oficial de Expo, compatible con CNG.
 - `expo-sharing`: abre el menú de compartir del sistema (AirDrop, Archivos, Drive...) para sacar la copia JSON del dispositivo sin servidor propio.
 - `expo-document-picker`: selector de archivos del sistema para elegir la copia JSON a importar.
+
+**Eliminados en v1.0 (pospuesta la integración con Salud a v2.0, ver §12):** `@kingstinct/react-native-healthkit`, `react-native-health-connect`, `react-native-nitro-modules` (peer de la anterior) y `expo-build-properties` (`minSdkVersion` para Health Connect). Su justificación original se conserva en §12.7 como referencia; ya no están en `package.json`.
 
 Política: no se añade ninguna librería sin justificarla en este documento.
 
@@ -39,8 +41,8 @@ src/
 │   ├── client.ts        # Conexión expo-sqlite, `db`, `AppDatabase`, `useDatabaseMigrations`
 │   ├── testing/         # Solo tests: `createTestDb()` (better-sqlite3 en memoria)
 │   └── repositories/    # Acceso a datos; la UI nunca consulta SQLite directamente
-├── services/
-│   └── health/          # Abstracción común HealthKit / Health Connect
+├── services/            # Servicios sin UI (copia de seguridad). Salud: pospuesto a v2.0 (§12)
+│   └── backup/          # Exportación e importación de la copia JSON (v1.0)
 ├── store/               # Stores de Zustand
 ├── types/               # Tipos de dominio compartidos (re-exporta los tipos inferidos del esquema)
 ├── utils/               # Utilidades puras (p. ej. `uuid.ts`)
@@ -56,7 +58,7 @@ Alias de imports: `@/*` → `./src/*` (en `tsconfig.json` y en `jest.config.js`)
 1. **SQLite local es la fuente de verdad.** Toda lectura y escritura pasa por `src/db/repositories/`; la app funciona completa sin red.
 2. **Migraciones versionadas.** `drizzle-kit generate` produce SQL en `drizzle/`, que se empaqueta con la app y se aplica al arrancar.
 3. **Zustand solo guarda estado efímero** (UI, sesión de entrenamiento en curso). Lo que deba sobrevivir a un cierre de la app se persiste en SQLite: los datos de dominio en `repvault.db` (Drizzle) y la sesión activa, que aún no es un registro definitivo, en el kv-store de expo-sqlite (§10.3).
-4. **Sincronización con salud unidireccional y diferida.** Al completar una sesión se guarda en local primero; después `src/services/health/` intenta exportarla a HealthKit / Health Connect. Un fallo o un permiso denegado nunca bloquea ni borra el registro local; se marca como pendiente de sincronizar y se reintenta.
+4. **Sincronización con salud unidireccional y diferida** (pospuesta a v2.0, ver §12). Al completar una sesión se guarda en local primero; después `src/services/health/` intenta exportarla a HealthKit / Health Connect. Un fallo o un permiso denegado nunca bloquea ni borra el registro local; se marca como pendiente de sincronizar y se reintenta.
 
 ## 5. Modelo de datos
 
@@ -105,7 +107,7 @@ erDiagram
         integer ended_at "nullable"
         integer duration_seconds "nullable"
         text notes "nullable"
-        integer synced_to_health "bool, default false"
+        integer synced_to_health "bool, default false (reservado para v2.0; siempre false en v1.0)"
     }
     workout_sets {
         text id PK
@@ -138,7 +140,7 @@ erDiagram
 ## 6. Configuración nativa
 - `app.config.ts`: nombre `RepVault`, scheme `repvault`, `com.repvault.app` en iOS y Android.
 - Los cambios nativos se hacen solo con Config Plugins; `ios/` y `android/` están en `.gitignore`.
-- Salud (HealthKit / Health Connect): plugins, permisos y dependencias en §12.7.
+- Salud (HealthKit / Health Connect): **eliminada de v1.0**; plugins, permisos y dependencias previstos para v2.0 en §12.7 (no hay plugins ni permisos activos en `app.config.ts`).
 
 ## 7. Scripts
 
@@ -167,8 +169,9 @@ Tres niveles, todos con Jest (`npm test`):
 Notas:
 - Los tests de pantalla no van dentro de `src/app/` porque Expo Router trata cada fichero de esa carpeta como una ruta.
 - `jest.setup.js` sustituye `expo-sqlite` por un stub que falla si se usa sin inyectar la base de datos.
-- Librerías nativas de salud (Fase 4): mocks manuales en `__mocks__/` (raíz) para `@kingstinct/react-native-healthkit` y `react-native-health-connect`. `jest.config.js` incluye `<rootDir>/__mocks__` en `roots`, así que Jest los aplica sin `jest.mock` y ningún test toca código nativo. Los tests que necesitan otros valores siguen usando `jest.mock` con factoría (tienen prioridad).
-- `jest.config.js` fija `testTimeout: 15000`: el primer render de una pantalla transforma muchos módulos y con la CPU cargada 5 s no bastan.
+- Sin mocks de librerías de salud en v1.0 (`__mocks__/` eliminado con la integración; se recrearán en v2.0 si hace falta).
+- Paralelismo y timeouts (`jest.config.js`, `jest.setup.after-env.js`): `maxWorkers: '50%'` evita que los workers compitan por CPU; `testTimeout: 30000` cubre el primer render de una pantalla con caché de transformación fría (Expo/NativeWind); `configure({ asyncUtilTimeout: 5000 })` en `setupFilesAfterEnv` (RNTL) evita que `waitFor`/`findBy*` fallen por su límite de 1 s bajo carga. `jest.setup.after-env.js` va en `setupFilesAfterEnv` porque RNTL necesita los globales de Jest. Un cronómetro sobre reloj real se valida por formato, no por valor exacto.
+- Verificado: `npx jest --no-cache` con la CPU saturada pasa completo (30 suites).
 - Ningún test toca la base de datos real del dispositivo ni la red.
 
 ### Cobertura de tests de Rutinas (Fase 3)
@@ -358,153 +361,54 @@ sequenceDiagram
 - Instalaciones existentes (ejercicios ya sembrados, sin rutinas y sin marca) recibirán las rutinas de ejemplo en el siguiente arranque. No duplica nada: solo se inserta si `routines` está vacía.
 - Si la usuaria borra todas sus rutinas, los ejemplos **no** reaparecen: la marca ya está escrita. Para volver a sembrar (solo en desarrollo) hay que borrar esa clave o cambiar su versión (`-v2`).
 
-## 12. Integración con Salud (Fase 4)
-Exportación **unidireccional** (RepVault → Salud) de los entrenamientos terminados a Apple Health (HealthKit) y Google Health Connect, más lectura best-effort del peso corporal para estimar calorías. SQLite sigue siendo la única fuente de verdad (§4.4).
+## 12. Integración con Salud (Fase 4) — Pospuesta a la v2.0
 
-### 12.1 Arquitectura
+> **Estado: pospuesta a la v2.0.** La integración con Apple Health (HealthKit) y Google Health Connect se retiró de la v1.0. Se eliminaron: `src/services/health/`, `useHealthStore`, el bus `workoutEvents`, los componentes `HealthCard`, `PendingSyncBanner` y `HealthSyncRow`, `src/types/health.ts` (`GlobalStats` pasó a `src/types/workout.ts`), los mocks manuales de `__mocks__/`, las funciones del repositorio `markSessionSynced`, `getUnsyncedSessions` y `getWorkoutSessionById`, los paquetes `@kingstinct/react-native-healthkit`, `react-native-health-connect`, `react-native-nitro-modules` y `expo-build-properties`, y su configuración nativa (plugins de Expo, claves de `Info.plist`, entitlement de HealthKit y permisos de Android).
+>
+> **Lo que permanece en v1.0** para mantener la compatibilidad con la v2.0: la columna `workout_sessions.synced_to_health` (default `false`, sin migración nueva) y el campo `syncedToHealth` del formato de copia de seguridad JSON. En v1.0 toda sesión nueva se guarda con `syncedToHealth = false`.
+>
+> Esta sección se conserva como **referencia de diseño para la v2.0** y está condensada.
 
-```mermaid
-flowchart LR
-  subgraph UI
-    P["Perfil<br/>(tabs)/profile.tsx"]
-    D["Detalle<br/>workout/[id].tsx"]
-    L["_layout.tsx<br/>startHealthAutoSync"]
-  end
-  subgraph Stores
-    W["useWorkoutStore<br/>finishSession"]
-    H["useHealthStore"]
-    E(("workoutEvents<br/>emitWorkoutSaved"))
-  end
-  subgraph Datos
-    R["workoutRepository<br/>markSessionSynced / getUnsyncedSessions"]
-    DB[("repvault.db")]
-    KV[("kv-store<br/>repvault-health")]
-  end
-  subgraph SH["services/health"]
-    REG["registry.getHealthService"]
-    PS["platformService.*"]
-    HK["healthkit.ios.ts"]
-    HC["healthConnect.android.ts"]
-    U["unsupported.ts"]
-    C["calories.ts"]
-  end
-  W -- "1. guarda (sync)" --> R --> DB
-  W -- "2. onSessionSaved(id)" --> E -- listener --> H
-  L --> H
-  P --> H
-  D --> H
-  H --> R
-  H --> KV
-  H --> C
-  H --> REG --> PS
-  PS -- iOS --> HK
-  PS -- Android --> HC
-  PS -- web / Jest --> U
-```
+### 12.1 Alcance (v2.0)
+Exportación unidireccional (RepVault → Salud) de los entrenamientos terminados a HealthKit y Health Connect, más lectura best-effort del peso corporal para estimar calorías. SQLite sigue siendo la única fuente de verdad (§4).
 
-Ficheros:
+### 12.2 Arquitectura prevista
+- **Guardado local primero.** `finishSession` (síncrono) escribe en SQLite (§10.4) y, tras limpiar la sesión activa, emite `workoutSaved`. Nunca espera a Salud.
+- **`useHealthStore`** (kv-store `repvault-health`; persiste `autoSyncEnabled`, `lastSyncAt` y `latestWeightKg`) escucha el evento y sincroniza en segundo plano. Sin importación circular: `useWorkoutStore` no importa nada de salud; ambos comparten solo el evento.
+- **`src/services/health/`**: contrato `HealthService` (`getPlatform`, `isAvailable`, `getPermissionStatus`, `requestPermissions`, `saveWorkout`, `getLatestBodyWeightKg`, `openSettings`) y resolución por plataforma `platformService.{ios,android}.ts` con fallback `unsupported` (web y Jest). Cada implementación nativa (`healthkit.ios.ts`, `healthConnect.android.ts`) la importa solo su plataforma, para que el bundle de una no incluya la otra.
+- **Tests:** los stores inyectan el servicio (`createHealthStore({ service })` o `setHealthServiceForTesting`). Con `jest-expo`, `.ios.ts` se resuelve por defecto, así que el servicio de plataforma debía mockearse globalmente en `jest.setup.js`.
 
-| Fichero | Autor | Contenido |
-|---|---|---|
-| `src/services/health/types.ts` | architect | `HealthPlatform`, `HealthPermissionStatus`, `HealthWorkoutPayload`, `HealthSyncResult`, `HealthService` (+ reglas del contrato), constantes de idempotencia. |
-| `src/services/health/unsupported.ts` | architect | `unsupportedHealthService` (web, Jest, plataformas sin salud). |
-| `src/services/health/calories.ts` | architect | `estimateStrengthCaloriesKcal`, `buildHealthWorkoutPayload` (puro). |
-| `src/services/health/platformService.ts` | architect | Fallback: `platformHealthService = unsupportedHealthService`. |
-| `src/services/health/platformService.ios.ts` | native-health | `export { healthKitService as platformHealthService } from './healthkit.ios'`. |
-| `src/services/health/platformService.android.ts` | native-health | `export { healthConnectService as platformHealthService } from './healthConnect.android'`. |
-| `src/services/health/healthkit.ios.ts` | native-health | `healthKitService: HealthService` (`@kingstinct/react-native-healthkit`). |
-| `src/services/health/healthConnect.android.ts` | native-health | `healthConnectService: HealthService` (`react-native-health-connect`). |
-| `src/services/health/registry.ts` | architect | `getHealthService()`, `setHealthServiceForTesting(service \| null)`. |
-| `src/services/health/index.ts` | architect | Barril público (`healthService`, registro, tipos, cálculos). |
-| `src/store/workoutEvents.ts` | architect | `onWorkoutSaved(listener) → unsubscribe`, `emitWorkoutSaved(id)`. |
-| `src/types/health.ts` | architect | `GlobalStats`, `HealthRepositoryContract`, `HealthStoreOptions`, `PersistedHealthState`, `HealthStoreState`, `HealthSyncSummary`, `HealthStoreApi`. |
-| `src/store/useHealthStore.ts` | mobile-dev | `createHealthStore(options)`, `useHealthStore`, `startHealthAutoSync(store?)`. |
-
-### 12.2 Resolución por plataforma (Metro, TypeScript y Jest)
-**Decisión:** un único punto con sufijo de plataforma, `platformService.{ts,ios.ts,android.ts}`, que exporta siempre `platformHealthService: HealthService`. Las implementaciones se llaman `healthkit.ios.ts` y `healthConnect.android.ts` (decisión de producto) y solo las importa su `platformService.<plataforma>.ts` con el sufijo explícito (`from './healthkit.ios'`).
-- **Metro:** al importar `./platformService` elige `.ios.ts` / `.android.ts` / `.ts` (web). Como solo el fichero iOS importa `healthkit.ios.ts`, el bundle Android nunca incluye HealthKit (y viceversa), y web nunca carga módulos nativos.
-- **TypeScript:** `tsc` (moduleResolution `bundler`, sin `moduleSuffixes`) resuelve `./platformService` al fallback `.ts`, que define el tipo. Los ficheros `.ios.ts`/`.android.ts` se comprueban igualmente (entran por el `include`), y deben anotar el tipo `HealthService`. Con el sufijo explícito en el import (`./healthkit.ios`) `tsc` resuelve el fichero directamente (verificado: `tsc --noEmit` limpio), y Metro/Jest también.
-- **Jest:** el preset `jest-expo` hereda de `@react-native/jest-preset` `haste: { defaultPlatform: 'ios', platforms: ['android', 'ios', 'native'] }`, así que en Jest `./platformService` resolvería a `platformService.ios.ts` (HealthKit nativo, con nitro-modules) y rompería cualquier test que importe un store. `jest.setup.js` mockea globalmente `./src/services/health/platformService` con `unsupportedHealthService` (verificado: con un `.ios.ts` presente, el mock se aplica). Los tests de store inyectan el servicio (`createHealthStore({ service })` o `setHealthServiceForTesting`). Los tests de `healthkit.ios.ts`/`healthConnect.android.ts` los importan directamente con la librería nativa mockeada (`jest.mock('@kingstinct/react-native-healthkit', …)`). Ojo: con `defaultPlatform = 'ios'` el mock global de `platformService` recae sobre `platformService.ios.ts`; su test usa `jest.unmock('../platformService.ios')`.
-- Los stores **no** importan el barril `@/services/health` por comodidad de tipos: tipos desde `@/services/health/types` o `@/types/health`, servicio desde `@/services/health/registry`.
-
-### 12.3 Contrato `HealthService` (resumen; detalle en `types.ts`)
-- `getPlatform(): HealthPlatform` (síncrono), `isAvailable()`, `getPermissionStatus()` (sin UI), `requestPermissions()` (diálogo), `saveWorkout(payload): HealthSyncResult`, `getLatestBodyWeightKg(): number | null`, `openSettings(): Promise<void>` (abre los ajustes donde se gestiona el acceso; nunca lanza; Android → `openHealthConnectSettings()` de la librería; iOS → `Linking.openURL('x-apple-health://')` (app Salud, donde está "Acceso a datos y dispositivos") y, si iOS lo rechaza, `Linking.openSettings()` (Ajustes de RepVault); `unsupported` → no-op).
-- **Nunca lanzan.** Fallos → `false` / `'unavailable'` / `{ success: false, error }` / `null`. Mensajes de error en español.
-- **Estado de permisos:** la fuente de verdad es la **escritura de entrenamientos**.
-  - iOS: HealthKit no revela el estado de los permisos de lectura (privacidad). Solo `authorizationStatusFor(HKWorkoutTypeIdentifier)`: `sharingAuthorized → granted`, `sharingDenied → denied`, `notDetermined → not_determined`. El peso es best-effort: si no hay permiso de lectura devuelve vacío → `null` → se estima con 70 kg.
-  - Android: `granted` si `getGrantedPermissions()` incluye `write ExerciseSession`; si no, `getPermissionStatus` devuelve `not_determined` (Health Connect no distingue "denegado" de "nunca pedido") y `requestPermissions` devuelve `denied` si tras el diálogo sigue sin concederse. Tras 2 rechazos el sistema ya no muestra el diálogo: la UI muestra "Abrir ajustes" (`openSettings()` → `openHealthConnectSettings()`).
-  - SDK ausente / no soportado → `unavailable`.
-- **Tipo de actividad:** HealthKit `HKWorkoutActivityType.traditionalStrengthTraining`; Health Connect `ExerciseType.STRENGTH_TRAINING` (usar las constantes de la librería, no números mágicos). Título = `payload.name`.
-- **Calorías:** si `estimatedCaloriesKcal > 0`: HealthKit `totalEnergyBurned` / muestra `activeEnergyBurned` (kcal) asociada al workout; Health Connect `TotalCaloriesBurned` (ver §12.7: el permiso acordado es `WRITE_TOTAL_CALORIES_BURNED`) con el mismo intervalo. Solo se escribe si además está concedido ese permiso.
+### 12.3 Contrato y mapeo
+- `saveWorkout(payload): HealthSyncResult`. `getLatestBodyWeightKg(): number | null` es best-effort; sin peso se estima con 70 kg.
+- Permisos: HealthKit no revela permisos de lectura (solo `authorizationStatusFor` de escritura). Health Connect no distingue "nunca pedido" de "denegado"; tras dos rechazos deja de mostrar el diálogo, así que la UI ofrece "Abrir ajustes" (`openSettings()`; iOS: `x-apple-health://` con fallback a `Linking.openSettings()`).
+- Tipo de actividad: `HKWorkoutActivityType.traditionalStrengthTraining` / `ExerciseType.STRENGTH_TRAINING`, título = nombre de la sesión.
+- Calorías (solo si `estimatedCaloriesKcal > 0` y el permiso correspondiente está concedido): `activeEnergyBurned` en HealthKit y `TotalCaloriesBurned` en Health Connect, con el mismo intervalo que la sesión.
 
 ### 12.4 Idempotencia
-Riesgo: la app muere entre escribir en Salud y `markSessionSynced` → reintento → duplicado. Mitigación por plataforma. La versión de registro es **estrictamente creciente en cada intento de guardado** (`nextHealthSyncVersion()` en `types.ts`: epoch en ms, y +1 si hay dos llamadas en el mismo ms; no depende del payload): tanto HealthKit como Health Connect solo reemplazan un objeto existente si la versión nueva es **mayor** (con una igual o menor la rechazan/ignoran), así que una versión fija (`1`) impediría que un reintento tras un cierre inesperado actualizara el registro:
-- **HealthKit:** metadata `HKMetadataKeySyncIdentifier = sessionId` + `HKMetadataKeySyncVersion = nextHealthSyncVersion()` (HealthKit reemplaza el objeto con el mismo identificador de sincronización de la misma fuente si la versión es mayor, no duplica; workout y muestra de energía comparten versión dentro del mismo intento), además de `HKMetadataKeyExternalUUID = sessionId` y `repvault_session_id = sessionId` (`HEALTH_SESSION_METADATA_KEY`). La muestra `ActiveEnergyBurned` asociada lleva la misma metadata pero con su **propio** `HKMetadataKeySyncIdentifier = sessionId + ':active_kcal'` (`HEALTH_CALORIES_RECORD_SUFFIX`): es otro objeto de HealthKit y no debe compartir identificador con el workout (revisión de fin de Fase 4). Si la versión instalada de la librería no admite metadata en el workout, native-health debe consultar antes por `repvault_session_id` y no reescribir si existe.
-- **Health Connect:** `metadata.clientRecordId = sessionId` (sesión) y `sessionId + ':total_kcal'` (constante local `HEALTH_CONNECT_TOTAL_CALORIES_SUFFIX` en `healthConnect.android.ts`; `HEALTH_CALORIES_RECORD_SUFFIX = ':active_kcal'` de `types.ts` queda sin uso en Android) para calorías, ambos con `clientRecordVersion = nextHealthSyncVersion()` (la librería la convierte a `Long`; ms epoch cabe): insertar con el mismo `clientRecordId` actualiza en lugar de duplicar solo si la versión es mayor.
-- **Local:** `synced_to_health` solo pasa a `true` con `success: true`; un set en memoria de sesiones en vuelo evita dos exportaciones simultáneas de la misma sesión.
+- La versión de registro es estrictamente creciente en cada intento (`nextHealthSyncVersion()`: epoch en ms, +1 si colisiona). Así un reintento tras un cierre inesperado actualiza en lugar de duplicar.
+- HealthKit: `HKMetadataKeySyncIdentifier = sessionId` y `HKMetadataKeySyncVersion`; las calorías llevan un identificador propio `sessionId + ':active_kcal'`. Si la librería no admite metadata en el workout, consultar antes por `repvault_session_id`.
+- Health Connect: `metadata.clientRecordId = sessionId` (y `sessionId + ':total_kcal'` para calorías) con `clientRecordVersion`.
+- Local: `synced_to_health` solo pasa a `true` con `success: true`. Un set en memoria evita dos exportaciones simultáneas de la misma sesión.
 
-### 12.5 Flujo de sincronización
-1. `finishSession` (sigue **síncrono**, devuelve el id): guarda en SQLite (transacción, §10.4). Solo si el guardado tuvo éxito llama a `options.onSessionSaved?.(id)` — por defecto `emitWorkoutSaved` — dentro de `try/catch` y **después** del `set()` que limpia la sesión activa. Nunca espera a Salud.
-2. `startHealthAutoSync(store = useHealthStore)` (en `useHealthStore.ts`, llamado una vez desde `src/app/_layout.tsx` en un `useEffect` cuando `ready`; devuelve un `cleanup`):
-   - `checkStatus()` al arrancar y después `syncAllPending()` si `autoSyncEnabled && permissionStatus === 'granted'`.
-   - Se suscribe a `onWorkoutSaved`: si `autoSyncEnabled`, `void syncSession(id)`; siempre refresca `unsyncedCount`.
-   - Se suscribe a `AppState` `'change'` → `'active'`: `checkStatus()` y, si procede, `syncAllPending()` (reintento de pendientes al volver al primer plano; la usuaria puede haber concedido permisos en Ajustes).
-   - **Sin importación circular:** `useWorkoutStore` no importa nada de salud; `useHealthStore` no importa `useWorkoutStore`. Solo comparten `workoutEvents.ts`.
-3. `syncSession(id)`: en vuelo → `false`; lee `getWorkoutSessionById`; ya sincronizada → `true`; no terminada → `false`; si `permissionStatus !== 'granted'` hace `checkStatus()` y, si sigue sin permiso, `false` **sin** `error` (no es un fallo); `buildHealthWorkoutPayload(row, latestWeightKg)` → `saveWorkout` → si `success`, `markSessionSynced` + `lastSyncAt = now()`; si no, `error = result.error`. Siempre refresca `unsyncedCount` y quita el id del set en vuelo (`finally`).
-4. `syncAllPending()`: guardado por `isSyncing` (una sola ejecución a la vez), **secuencial** (más antigua primero) sobre `getUnsyncedSessions()`, devuelve `{ synced, failed }`. Las sesiones que ya están en vuelo (otro `syncSession`) se omiten y no cuentan como fallidas.
-5. `connectHealth()`: `requestPermissions()`; si `granted` → `autoSyncEnabled = true`, lee peso, `syncAllPending()` (backfill de todo el historial previo).
-6. Reintentos: arranque, vuelta a primer plano, `connectHealth`, activar auto-sync y foco de Perfil (`checkStatus()` en `useFocusEffect`). Sin temporizadores ni backoff: el volumen (unas pocas sesiones/día) no lo justifica.
-7. Desactivar auto-sync no borra nada de Salud; las sesiones nuevas quedan pendientes (se ve el contador en Perfil y el indicador en el detalle).
+### 12.5 Flujo previsto
+1. `syncSession(id)`: si ya está en vuelo o sincronizada → no hace nada; si la sesión no ha terminado → `false`; sin permiso `granted` → `checkStatus()` y `false` **sin** error; si no, payload → `saveWorkout` → en éxito `markSessionSynced` + `lastSyncAt`; en fallo, `error`. Siempre refresca `unsyncedCount`.
+2. `startHealthAutoSync()` (llamado desde `_layout.tsx`): `checkStatus()` al arrancar; reintenta pendientes al volver a primer plano (`AppState`); `onWorkoutSaved` → `syncSession`.
+3. `connectHealth()`: pide permisos; si `granted`, activa auto-sync, lee el peso y hace backfill (`syncAllPending`).
+4. Sin backoff ni temporizadores: el volumen (unas pocas sesiones al día) no lo justifica. Desactivar auto-sync no borra nada en Salud; las sesiones nuevas quedan pendientes.
+5. UI prevista: `HealthCard` en Perfil (estado, conectar/ajustes, toggle, última sincronización), `PendingSyncBanner` con "sincronizar pendientes", `HealthSyncRow` en el detalle de sesión y tile de peso corporal en estadísticas.
 
-`platform` se inicializa con el `getPlatform()` síncrono del servicio (`options.service ?? getHealthService()`), de modo que Perfil y `HealthSyncRow` no parpadean con "Salud no disponible" antes de `checkStatus()`. `openHealthSettings()` (acción del store) delega en `service.openSettings()` y nunca lanza.
+### 12.6 Repositorio (añadidos previstos en `workoutRepository.ts`)
+- `getWorkoutSessionById(id, db?)`, `markSessionSynced(id, db?)` y `getUnsyncedSessions(db?)` (`ended_at IS NOT NULL AND synced_to_health = 0`). No requieren migración.
+- `getGlobalStats` **sí** se mantiene en v1.0 (estadísticas del perfil).
 
-**UI:** `HealthCard` con permiso `denied` muestra la ayuda y "Abrir ajustes" (`openHealthSettings`) en ambas plataformas; en iOS oculta "Conectar" (HealthKit solo muestra el diálogo la primera vez, después no hace nada); en Android mantiene "Conectar". El detalle de sesión (`workout/[id].tsx`) se suscribe a `lastSyncAt` del store y relee la sesión cuando cambia, para que `HealthSyncRow` refleje una sincronización automática en segundo plano.
+### 12.7 Configuración nativa prevista (v2.0)
+- Paquetes: `@kingstinct/react-native-healthkit` (+ `react-native-nitro-modules` como peer), `react-native-health-connect` (plugin Expo incluido) y `expo-build-properties` para `android.minSdkVersion = 26` (RN 0.88 usa 24 por defecto). iOS usa el `deploymentTarget` de SDK 58.
+- iOS: plugin de HealthKit con `background: false`, claves `NSHealthShareUsageDescription` ("RepVault lee tu peso corporal para estimar las calorías de tus entrenamientos.") y `NSHealthUpdateUsageDescription` ("RepVault guarda tus entrenamientos de fuerza y las calorías estimadas en la app Salud."), y entitlement `com.apple.developer.healthkit`. La capability debe estar activa en el App ID de Apple Developer para builds firmadas.
+- Android: permisos `android.permission.health.WRITE_EXERCISE`, `READ_EXERCISE`, `WRITE_TOTAL_CALORIES_BURNED` y `READ_WEIGHT`; el plugin de la librería añade la `activity-alias` de rationale y el delegado de permisos, sin editar `MainActivity`. Requiere `<queries>` para `com.google.android.apps.healthdata` (lo aporta el manifiesto de la librería).
 
-Estado persistido (kv-store, clave `repvault-health`, `version: 1`, `partialize` → `PersistedHealthState`): `autoSyncEnabled` (por defecto `true`, solo actúa con permiso concedido), `lastSyncAt` (epoch ms | null), `latestWeightKg` (caché). `permissionStatus`, `platform`, `unsyncedCount`, `isSyncing`, `error` **no** se persisten (se recalculan con `checkStatus`).
-
-### 12.6 Añadidos al repositorio (`workoutRepository.ts`, firmas en `HealthRepositoryContract`)
-- `getWorkoutSessionById(sessionId, db?) → WorkoutSession | undefined`.
-- `markSessionSynced(sessionId, db?) → boolean` (`true` si la sesión existe).
-- `getUnsyncedSessions(db?) → WorkoutSession[]`: `ended_at IS NOT NULL AND synced_to_health = 0 ORDER BY ended_at ASC`.
-- `getGlobalStats(db?) → GlobalStats { totalWorkouts, totalVolumeKg, totalExercises }`: sesiones terminadas, Σ peso×reps de series completadas de sesiones terminadas, y nº de ejercicios de la biblioteca.
-- No requiere migración: `synced_to_health` existe desde Fase 1.
-
-### 12.7 Configuración nativa (native-health)
-Todo con Config Plugins en `app.config.ts` (CNG; `ios/`/`android/` no se versionan). Verificado con `expo config --type introspect` y `expo prebuild --clean --no-install` (carpetas generadas y borradas después).
-
-**Plugins (`app.config.ts`)**
-- `['@kingstinct/react-native-healthkit', { background: false, NSHealthShareUsageDescription, NSHealthUpdateUsageDescription }]`: escribe las dos claves de Info.plist y el entitlement `com.apple.developer.healthkit = true`. `background: false` omite `com.apple.developer.healthkit.background-delivery` (no se usa). No se declara `ios.entitlements` a mano para evitar duplicados. `healthkit.access` (historiales clínicos) no se añade.
-- `'react-native-health-connect'` (el plugin de Expo va **dentro** del paquete desde v4; `expo-health-connect` NO se instala): añade a `MainActivity` el `intent-filter` `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` y el `activity-alias` `ViewPermissionUsageActivity` (`VIEW_PERMISSION_USAGE` + categoría `HEALTH_PERMISSIONS`, permiso `START_VIEW_PERMISSION_USAGE`). El módulo Expo autolinkeado de la librería (`android-expo`) registra un `ReactActivityLifecycleListener` que llama a `HealthConnectPermissionDelegate.setPermissionDelegate(activity)`, así que **no hay que editar `MainActivity.onCreate`** ni escribir un plugin local; el manifiesto de la librería aporta `<queries><package android:name="com.google.android.apps.healthdata"/></queries>` (se fusiona al compilar con Gradle; no aparece en el `AndroidManifest.xml` de prebuild).
-- `['expo-build-properties', { android: { minSdkVersion: 26 } }]`: RN 0.88 usa minSdk 24 por defecto (targetSdk 36 / compileSdk 37 ya cumplen). iOS: `ios.deploymentTarget` por defecto de SDK 58 (16.4) ≥ mínimo de la librería (`min_ios_version_supported` de RN = 15.1): no hace falta tocarlo.
-
-**iOS (Info.plist / entitlements)**
-- `NSHealthShareUsageDescription`: "RepVault lee tu peso corporal para estimar las calorías de tus entrenamientos."
-- `NSHealthUpdateUsageDescription`: "RepVault guarda tus entrenamientos de fuerza y las calorías estimadas en la app Salud."
-- La capability HealthKit debe estar activa en el App ID de Apple Developer (cuenta de pago) para builds firmadas en dispositivo/TestFlight.
-- Servicio: escribe `HKWorkoutActivityType.traditionalStrengthTraining` (`saveWorkoutSample`) + muestra `ActiveEnergyBurned` (kcal) si `estimatedCaloriesKcal > 0`; lee `BodyMass` (kg) con `getMostRecentQuantitySample`.
-
-**Android**
-- `android.permissions`: `android.permission.health.WRITE_EXERCISE`, `READ_EXERCISE`, `WRITE_TOTAL_CALORIES_BURNED`, `READ_WEIGHT`.
-- **Decisión TotalCaloriesBurned:** el producto fija `WRITE_TOTAL_CALORIES_BURNED` (en vez de `WRITE_ACTIVE_CALORIES_BURNED` del diseño inicial). Las kcal estimadas se escriben como `TotalCaloriesBurned`; su `clientRecordId` es `${sessionId}:total_kcal`. `requestPermissions` pide los cuatro permisos y el estado `granted` depende solo de `WRITE_EXERCISE`.
-- La pantalla de justificación (obligatoria) hoy abre la app. Para publicar en Google Play debe mostrar la política de privacidad (pendiente antes de `main`).
-- Si el usuario rechaza el diálogo dos veces, el sistema deja de mostrarlo: la UI sugiere abrir Health Connect (`openHealthConnectSettings()` de la librería, expuesto como `HealthService.openSettings()`).
-
-**Dependencias (Fase 4, justificadas)**
-- `@kingstinct/react-native-healthkit@^16.2.0`: acceso tipado a HealthKit (Nitro), plugin de Expo propio, metadata de sincronización en `saveWorkoutSample`.
-- `react-native-nitro-modules@^0.37.2`: peer obligatorio de la anterior (`>=0.35`).
-- `react-native-health-connect@^5.0.0`: cliente de Health Connect (Jetpack) con plugin Expo y delegado de permisos integrados.
-- `expo-build-properties@~58.0.12`: `android.minSdkVersion = 26` sin tocar `android/`.
-
-**Riesgos que requieren build real:** HealthKit no funciona en simulador con datos reales y exige capability/provisioning; Health Connect exige Android 8+ (minSdk 26) con la app Health Connect instalada (Android ≤ 13) y no está en emuladores sin Play Store; el prebuild no se ha compilado con Gradle/Xcode en esta fase.
-
-### 12.8 Testing
-- Puro (`node`): `calories.test.ts` (MET, peso por defecto, redondeo, payload), `registry.test.ts` (servicio nulo + override), `workoutEvents.test.ts`.
-- Implementaciones nativas (native-health): `healthkit.test.ts` / `healthConnect.test.ts` / `platformServices.test.ts` con `jest.mock` de la librería; verificar mapeo de permisos, metadata de idempotencia (`HKMetadataKeySyncIdentifier`, `clientRecordId`), omisión de calorías si no son > 0 y que **ninguna** función lanza aunque la librería lance.
-- Repositorio (mobile-dev): `markSessionSynced`, `getUnsyncedSessions` (excluye no terminadas y sincronizadas, orden ASC), `getGlobalStats`, con `createTestDb()`.
-- Store (mobile-dev): `createHealthStore({ db, service: fakeService, storage: createMemoryStorage(), now })` con un `HealthService` falso (`jest.fn`): permisos, `syncSession` (éxito marca, fallo no marca y rellena `error`, sin permiso no exporta, doble llamada concurrente exporta una sola vez), `syncAllPending` secuencial y reentrada, `connectHealth` con backfill, persistencia de `autoSyncEnabled`/`lastSyncAt`, `startHealthAutoSync` con `emitWorkoutSaved`.
-- `useWorkoutStore`: `finishSession` llama a `onSessionSaved` con el id solo al guardar con éxito, y un `onSessionSaved` que lanza no cambia el resultado.
-- Pantallas: Perfil y detalle con `setHealthServiceForTesting(fake)`.
-- Cobertura añadida (Fase 4, QA): `unsupported.test.ts` y `contract.test.ts` (con la librería nativa fallando, ambas implementaciones nunca lanzan), `nativeMocks.test.ts` (verifica los mocks de `__mocks__/`), `useHealthStore.test.ts` (estado, conexión, toggle, `syncSession`/`syncAllPending` incluido dedupe y reentrada, persistencia y `startHealthAutoSync`), `workoutHealthIntegration.test.ts` (`finishSession` → `onSessionSaved`, listener roto y Salud no disponible), `profile-screen.test.tsx` y `workout-detail-sync.test.tsx`.
+### 12.8 Riesgos y testing previstos
+- Riesgos: HealthKit no funciona en simulador con datos reales y exige capability y provisioning; Health Connect exige Android 8+ y la app Health Connect instalada (no está en emuladores sin Play Store); el prebuild con HealthKit no se ha compilado con Xcode/Gradle.
+- Testing previsto: mapeo de permisos y metadata de idempotencia con la librería nativa mockeada; implementaciones que nunca lanzan; store con `HealthService` falso (éxito, fallo, sin permiso, exportación concurrente, backfill, persistencia y `workoutSaved`); pantallas con `setHealthServiceForTesting`.
 
 ## 13. Modo oscuro
 
@@ -561,8 +465,8 @@ números finitos, fechas ISO), ids únicos por tabla e integridad referencial: e
 
 ### 14.5 Flujo de importación en la UI
 `pickBackupFile()` (selector + lectura + validación, sin tocar la BD) -> `Alert` de confirmación con el
-resumen -> `importBackup(backup)` -> recarga de stores (ejercicios, rutinas, salud) y estadísticas. Las sesiones
-importadas conservan su `syncedToHealth`; no se emite nada a Salud. La sesión activa del Workout Player no se modifica.
+resumen -> `importBackup(backup)` -> recarga de stores (ejercicios, rutinas) y estadísticas. Las sesiones
+importadas conservan su `syncedToHealth` (campo reservado para v2.0); no se emite nada a Salud. La sesión activa del Workout Player no se modifica.
 
 ### 14.6 Tests
 - `src/services/backup/__tests__/backupService.test.ts` (`node`): nombre de fichero, `buildBackup`, `parseBackup` (válidos e inválidos), `applyBackup` (round trip, idempotencia, upsert, merge, transacción, lotes de 50).

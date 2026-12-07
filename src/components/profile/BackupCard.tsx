@@ -8,7 +8,6 @@ import {
   type BackupSummary,
 } from '@/services/backup/backupService';
 import { useExerciseStore } from '@/store/useExerciseStore';
-import { useHealthStore } from '@/store/useHealthStore';
 import { useRoutineStore } from '@/store/useRoutineStore';
 
 interface BackupCardProps {
@@ -71,7 +70,6 @@ export function BackupCard({ onImported }: BackupCardProps) {
     // Recarga de stores y estadísticas (la sesión activa del Workout Player no se toca).
     useExerciseStore.getState().loadExercises();
     useRoutineStore.getState().loadRoutines();
-    void useHealthStore.getState().checkStatus();
     onImported?.();
     setMessage({ kind: 'success', text: `Copia importada: ${describeSummary(result.summary)}.` });
   };

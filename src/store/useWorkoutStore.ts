@@ -3,7 +3,6 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 import * as repo from '@/db/repositories/workoutRepository';
 import type { Exercise } from '@/db/schema';
-import { emitWorkoutSaved } from '@/store/workoutEvents';
 import { sqliteKvStorage } from '@/store/persistStorage';
 import {
   DEFAULT_REST_SECONDS,
@@ -219,11 +218,6 @@ export function createWorkoutStore(options: WorkoutStoreOptions = {}) {
                 error: null,
                 ...IDLE_REST,
               });
-              try {
-                (options.onSessionSaved ?? emitWorkoutSaved)(saved.id);
-              } catch (e) {
-                console.warn('onSessionSaved falló:', e);
-              }
               return saved.id;
             } catch (e) {
               set({ isSaving: false, error: messageOf(e) });

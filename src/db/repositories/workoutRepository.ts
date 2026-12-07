@@ -9,8 +9,8 @@ import {
   type WorkoutSession,
   type WorkoutSet,
 } from '@/db/schema';
-import type { GlobalStats } from '@/types/health';
 import type {
+  GlobalStats,
   LastPerformance,
   SaveWorkoutSessionInput,
   WorkoutHistoryItem,
@@ -226,37 +226,6 @@ export function deleteWorkoutSession(sessionId: string, db: AppDatabase = appDb)
       .returning({ id: workoutSessions.id })
       .all().length > 0
   );
-}
-
-// ---------------------------------------------------------------------------
-// Salud (Fase 4): ver HealthRepositoryContract en src/types/health.ts
-// ---------------------------------------------------------------------------
-
-/** Fila de la sesión sin series, o `undefined`. */
-export function getWorkoutSessionById(sessionId: string, db: AppDatabase = appDb): WorkoutSession | undefined {
-  return db.select().from(workoutSessions).where(eq(workoutSessions.id, sessionId)).get();
-}
-
-/** Marca `synced_to_health = 1`. `true` si la sesión existe. */
-export function markSessionSynced(sessionId: string, db: AppDatabase = appDb): boolean {
-  return (
-    db
-      .update(workoutSessions)
-      .set({ syncedToHealth: true })
-      .where(eq(workoutSessions.id, sessionId))
-      .returning({ id: workoutSessions.id })
-      .all().length > 0
-  );
-}
-
-/** Sesiones terminadas pendientes de exportar, la más antigua primero. */
-export function getUnsyncedSessions(db: AppDatabase = appDb): WorkoutSession[] {
-  return db
-    .select()
-    .from(workoutSessions)
-    .where(and(isNotNull(workoutSessions.endedAt), eq(workoutSessions.syncedToHealth, false)))
-    .orderBy(asc(workoutSessions.endedAt), asc(workoutSessions.id))
-    .all();
 }
 
 /** Totales para la pantalla de Perfil. */

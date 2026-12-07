@@ -194,12 +194,6 @@ export interface WorkoutStoreOptions {
   storage?: StateStorage;
   /** Reloj (epoch ms); por defecto `Date.now`. */
   now?: () => number;
-  /**
-   * Fase 4: se llama (síncrono, dentro de try/catch) tras guardar con éxito en `finishSession`,
-   * con el id guardado. Por defecto `emitWorkoutSaved` (`src/store/workoutEvents.ts`), que dispara
-   * la sincronización con Salud sin que este store importe `useHealthStore`.
-   */
-  onSessionSaved?: (sessionId: string) => void;
 }
 
 /** Subconjunto del estado que se persiste en el kv-store (ver `partialize`). */
@@ -261,4 +255,14 @@ export interface WorkoutStoreState extends PersistedWorkoutState {
   setRestDuration: (seconds: number) => void;
 
   clearError: () => void;
+}
+
+/** Totales para la pantalla de Perfil. */
+export interface GlobalStats {
+  /** Sesiones terminadas (`ended_at IS NOT NULL`). */
+  totalWorkouts: number;
+  /** Σ weightKg × reps de las series completadas de sesiones terminadas. */
+  totalVolumeKg: number;
+  /** Ejercicios de la biblioteca (filas de `exercises`). */
+  totalExercises: number;
 }
