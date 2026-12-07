@@ -8,13 +8,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'repvault',
+  // Claro/oscuro según el sistema (o la preferencia de Perfil). En Android lo aplica expo-system-ui.
   userInterfaceStyle: 'automatic',
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'com.repvault.app',
+    buildNumber: '1',
   },
   android: {
     package: 'com.repvault.app',
+    versionCode: 1,
     adaptiveIcon: {
       backgroundColor: '#E6F4FE',
       foregroundImage: './assets/images/android-icon-foreground.png',
@@ -22,6 +25,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
+    permissions: [],
   },
   web: {
     bundler: 'metro',
@@ -36,8 +40,15 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         image: './assets/images/splash-icon.png',
         resizeMode: 'contain',
         backgroundColor: '#ffffff',
+        dark: {
+          image: './assets/images/splash-icon.png',
+          backgroundColor: '#000000',
+        },
       },
     ],
+    // Necesario para que `userInterfaceStyle: 'automatic'` funcione en Android (modo oscuro).
+    // Ver docs/ARCHITECTURE.md §13.
+    'expo-system-ui',
     'expo-sqlite',
   ],
   experiments: {

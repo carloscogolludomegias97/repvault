@@ -8,7 +8,7 @@ module.exports = defineConfig([
     ignores: ['dist/*', 'ios/*', 'android/*', 'coverage/*', '.expo/*', 'drizzle/*'],
   },
   {
-    files: ['**/__tests__/**', '**/*.test.{ts,tsx}', 'jest.config.js'],
+    files: ['**/__tests__/**', '**/*.test.{ts,tsx}', 'jest.config.js', 'jest.setup.js', 'jest.setup.after-env.js'],
     languageOptions: {
       globals: {
         jest: 'readonly',

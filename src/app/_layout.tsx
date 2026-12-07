@@ -1,11 +1,19 @@
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
+import * as SystemUI from 'expo-system-ui';
+import { useEffect, useMemo } from 'react';
+import { Text, View } from 'react-native';
 import 'react-native-reanimated';
 import '../global.css';
 
 import { useColorScheme } from '@/components/useColorScheme';
+import { APP_COLORS, navigationThemeFor } from '@/constants/theme';
+import { useDatabaseMigrations } from '@/db/client';
+import { runInitialSeed } from '@/db/seed';
+import { sqliteKvStorage } from '@/store/persistStorage';
+// Importarlo aquí rehidrata y aplica la preferencia de tema (claro/oscuro) antes del primer render.
+import '@/store/useThemeStore';
 
 export {
   // Catch any errors thrown by the Layout component.
@@ -13,9 +21,24 @@ export {
 } from 'expo-router';
 
 export const unstable_settings = {
-  // Ensure that reloading on `/modal` keeps a back button present.
+  // Ensure that reloading on a nested route keeps a back button present.
   anchor: '(tabs)',
 };
+
+// Datos iniciales: una única vez por instalación, justo después de migrar (marcas en el kv-store,
+// ver `runInitialSeed`). Si falla, se registra el aviso y la app continúa.
+let seedAttempted = false;
+function ensureSeeded(): true {
+  if (!seedAttempted) {
+    seedAttempted = true;
+    try {
+      runInitialSeed(sqliteKvStorage);
+    } catch (e) {
+      console.warn('No se pudieron cargar los datos iniciales:', e);
+    }
+  }
+  return true;
+}
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -25,18 +48,34 @@ export default function RootLayout() {
     SpaceMono: require('../../assets/fonts/SpaceMono-Regular.ttf'),
   });
 
+  const { success: migrated, error: migrationError } = useDatabaseMigrations();
+  const seeded = migrated && ensureSeeded();
+
   // Expo Router uses Error Boundaries to catch errors in the navigation tree.
   useEffect(() => {
     if (error) throw error;
   }, [error]);
 
+  // La base de datos debe estar migrada y sembrada antes de mostrar cualquier pantalla.
+  const ready = loaded && migrated && seeded;
+
   useEffect(() => {
-    if (loaded) {
+    if (ready || migrationError) {
       SplashScreen.hideAsync();
     }
-  }, [loaded]);
+  }, [ready, migrationError]);
 
-  if (!loaded) {
+  if (migrationError) {
+    return (
+      <View className="flex-1 items-center justify-center bg-white p-6 dark:bg-black">
+        <Text className="text-center text-base text-red-600 dark:text-red-400">
+          Error al preparar la base de datos: {migrationError.message}
+        </Text>
+      </View>
+    );
+  }
+
+  if (!ready) {
     return null;
   }
 
@@ -45,12 +84,29 @@ export default function RootLayout() {
 
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
+  const theme = useMemo(() => navigationThemeFor(colorScheme), [colorScheme]);
+
+  // Color de la vista raíz nativa (expo-system-ui): evita destellos blancos en modo oscuro
+  // al abrir el teclado o durante las transiciones en Android.
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(APP_COLORS[colorScheme].background).catch(() => {});
+  }, [colorScheme]);
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={theme}>
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="exercise/new" options={{ title: 'Nuevo ejercicio' }} />
+        <Stack.Screen name="exercise/[id]" options={{ title: 'Editar ejercicio' }} />
+        <Stack.Screen
+          name="workout/active"
+          // Sin swipe-back para evitar salidas accidentales; el botón atrás sí minimiza (la sesión sigue persistida).
+          options={{ title: 'Entrenamiento', gestureEnabled: false }}
+        />
+        <Stack.Screen name="workout/[id]" options={{ title: 'Sesión' }} />
+        <Stack.Screen name="routine/new" options={{ title: 'Nueva rutina' }} />
+        <Stack.Screen name="routine/[id]" options={{ title: 'Rutina' }} />
+        <Stack.Screen name="routine/edit/[id]" options={{ title: 'Editar rutina' }} />
       </Stack>
     </ThemeProvider>
   );
